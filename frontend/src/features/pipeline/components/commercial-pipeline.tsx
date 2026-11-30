@@ -1,13 +1,36 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardCode,
+  KeyboardSensor,
+  PointerSensor,
+  pointerWithin,
+  rectIntersection,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+  type KeyboardCoordinateGetter
+} from '@dnd-kit/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CrmContent } from '@/components/layout/crm-content';
 import { CrmPageHeader } from '@/components/layout/crm-page-header';
+import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card';
+import {
+  Card,
+  CardAction,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  CardDescription
+} from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -36,6 +59,109 @@ const monthFormat = new Intl.DateTimeFormat('es-AR', {
   year: 'numeric',
   timeZone: 'UTC'
 });
+
+const stageEntries = Object.entries(stages) as [Stage, string][];
+
+const moveWithArrows: KeyboardCoordinateGetter = (event, { context, currentCoordinates }) => {
+  if (event.code !== KeyboardCode.Left && event.code !== KeyboardCode.Right) return;
+  event.preventDefault();
+  const stageIndex = stageEntries.findIndex(([stage]) => stage === context.over?.id);
+  if (stageIndex === -1 || !context.collisionRect) return;
+  const nextStage = stageEntries[stageIndex + (event.code === KeyboardCode.Right ? 1 : -1)];
+  if (!nextStage) return;
+  const target = context.droppableRects.get(nextStage[0]);
+  if (!target) return;
+  return {
+    x: target.left + (target.width - context.collisionRect.width) / 2,
+    y: currentCoordinates.y
+  };
+};
+
+function PipelineColumn({ stage, children }: { stage: Stage; children: ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id: stage });
+  return (
+    <section
+      ref={setNodeRef}
+      className='pipeline-column'
+      data-stage={stage === 'FOLLOW_UP' ? 'following' : stage.toLowerCase()}
+      data-drop-target={isOver || undefined}
+      aria-label={stages[stage]}
+    >
+      {children}
+    </section>
+  );
+}
+
+function PipelineLeadCard({
+  lead,
+  disabled,
+  onOpen,
+  onMove
+}: {
+  lead: PipelineLead;
+  disabled: boolean;
+  onOpen: (id: string) => void;
+  onMove: (lead: PipelineLead, target: Stage) => void;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
+    id: lead.id,
+    disabled
+  });
+
+  return (
+    <Card ref={setNodeRef} className='pipeline-card' data-dragging={isDragging || undefined}>
+      <CardHeader>
+        <CardTitle>
+          <button
+            type='button'
+            className='text-primary focus-visible:outline-ring rounded-sm text-left break-words underline-offset-2 hover:underline'
+            onClick={() => onOpen(lead.id)}
+          >
+            {lead.name}
+          </button>
+        </CardTitle>
+        {lead.company && <CardDescription>{lead.company}</CardDescription>}
+        <CardAction>
+          <Button
+            {...attributes}
+            {...listeners}
+            ref={setActivatorNodeRef}
+            type='button'
+            variant='ghost'
+            size='icon-sm'
+            className='pipeline-drag-handle'
+            aria-label={`Arrastrar ${lead.name}`}
+            disabled={disabled}
+          >
+            <Icons.gripVertical aria-hidden='true' />
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent className='flex flex-col gap-2'>
+        <p className='text-muted-foreground text-sm'>
+          {lead.source.name} ·{' '}
+          {lead.assignedTo
+            ? [lead.assignedTo.firstName, lead.assignedTo.lastName].filter(Boolean).join(' ') ||
+              'Responsable asignado'
+            : 'Sin asignar'}
+        </p>
+        <NativeSelect
+          className='w-full'
+          aria-label={`Etapa de ${lead.name}`}
+          value={lead.commercialStage}
+          disabled={disabled}
+          onChange={(e) => onMove(lead, e.target.value as Stage)}
+        >
+          {stageEntries.map(([stage, label]) => (
+            <NativeSelectOption key={stage} value={stage}>
+              {label}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </CardContent>
+    </Card>
+  );
+}
 
 export function CommercialPipeline({
   actor,
@@ -78,6 +204,29 @@ export function CommercialPipeline({
   const lock = useRef(false);
   const [correction, setCorrection] = useState<{ lead: PipelineLead; stage: Stage } | null>(null);
   const [reason, setReason] = useState('');
+  const [draggedLead, setDraggedLead] = useState<PipelineLead | null>(null);
+  const boardViewport = useRef<HTMLDivElement>(null);
+  const dndId = useId();
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: moveWithArrows, scrollBehavior: 'instant' })
+  );
+
+  const detectStage: CollisionDetection = (args) => {
+    const pointer = args.pointerCoordinates;
+    if (!pointer) return rectIntersection(args);
+    const viewport = boardViewport.current?.getBoundingClientRect();
+    if (
+      !viewport ||
+      pointer.x < viewport.left ||
+      pointer.x > viewport.right ||
+      pointer.y < viewport.top ||
+      pointer.y > viewport.bottom
+    ) {
+      return [];
+    }
+    return pointerWithin(args);
+  };
 
   function changeMonth(value: string) {
     setMonthDraft(value);
@@ -226,7 +375,7 @@ export function CommercialPipeline({
               }}
             >
               <NativeSelectOption value=''>Todas</NativeSelectOption>
-              {Object.entries(stages).map(([k, v]) => (
+              {stageEntries.map(([k, v]) => (
                 <NativeSelectOption key={k} value={k}>
                   {v}
                 </NativeSelectOption>
@@ -245,7 +394,8 @@ export function CommercialPipeline({
         />
         <Feedback error={error} message={message} pending={busy} />
         <p className='pipeline-instructions'>
-          Los estados de contacto son independientes de estas etapas. Solo ADMIN puede corregir un
+          Arrastrá desde el agarre de la tarjeta o usá el selector para cambiar de etapa. Los
+          estados de contacto son independientes de estas etapas. Solo ADMIN puede corregir un
           cierre. El responsable de la venta es quien tenía asignado el lead.
         </p>
         {leads.isPending ? (
@@ -260,82 +410,91 @@ export function CommercialPipeline({
               {!leads.data.total ? (
                 <EmptyState title='Sin leads' description='No hay leads para estos filtros.' />
               ) : (
-                <div
-                  className='pipeline-scroll focus-visible:outline-ring'
-                  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow arrow-key scrolling of the board.
-                  tabIndex={0}
-                  role='region'
-                  aria-label='Tablero comercial con desplazamiento horizontal'
+                <DndContext
+                  id={dndId}
+                  sensors={sensors}
+                  collisionDetection={detectStage}
+                  onDragStart={({ active }) => {
+                    setDraggedLead(leads.data.items.find((lead) => lead.id === active.id) ?? null);
+                  }}
+                  onDragCancel={() => setDraggedLead(null)}
+                  onDragEnd={({ active, over }) => {
+                    setDraggedLead(null);
+                    const destination = stageEntries.find(([key]) => key === over?.id);
+                    if (draggedLead?.id === active.id && destination) {
+                      void move(draggedLead, destination[0]);
+                    }
+                  }}
+                  accessibility={{
+                    screenReaderInstructions: {
+                      draggable:
+                        'Presioná Espacio para tomar la tarjeta. Usá las flechas izquierda y derecha para elegir una etapa, Espacio para soltar y Escape para cancelar.'
+                    },
+                    announcements: {
+                      onDragStart({ active }) {
+                        const lead = leads.data.items.find((item) => item.id === active.id);
+                        if (lead) return `${lead.name}, en ${stages[lead.commercialStage]}.`;
+                      },
+                      onDragOver({ over }) {
+                        const destination = stageEntries.find(([key]) => key === over?.id);
+                        return destination ? `Etapa ${destination[1]}.` : 'Fuera del tablero.';
+                      },
+                      onDragEnd: ({ over }) => (over ? undefined : 'Movimiento cancelado.'),
+                      onDragCancel: () => 'Movimiento cancelado.'
+                    }
+                  }}
                 >
-                  <div className='pipeline-board'>
-                    {Object.entries(stages).map(([key, label]) => {
-                      const items = leads.data.items.filter((l) => l.commercialStage === key);
-                      return (
-                        <section
-                          key={key}
-                          className='pipeline-column'
-                          data-stage={key === 'FOLLOW_UP' ? 'following' : key.toLowerCase()}
-                          aria-label={label}
-                        >
-                          <div className='pipeline-column-heading'>
-                            <div>
-                              <h2>
-                                <span />
-                                {label}
-                              </h2>
-                              <span className='pipeline-count'>{items.length}</span>
+                  <div
+                    ref={boardViewport}
+                    className='pipeline-scroll focus-visible:outline-ring'
+                    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow arrow-key scrolling of the board.
+                    tabIndex={0}
+                    role='region'
+                    aria-label='Tablero comercial con desplazamiento horizontal'
+                  >
+                    <div className='pipeline-board'>
+                      {stageEntries.map(([key, label]) => {
+                        const items = leads.data.items.filter((l) => l.commercialStage === key);
+                        return (
+                          <PipelineColumn key={key} stage={key}>
+                            <div className='pipeline-column-heading'>
+                              <div>
+                                <h2>
+                                  <span />
+                                  {label}
+                                </h2>
+                                <span className='pipeline-count'>{items.length}</span>
+                              </div>
+                              <p>En esta página</p>
                             </div>
-                            <p>En esta página</p>
-                          </div>
-                          <div className='pipeline-column-cards'>
-                            {items.map((l) => (
-                              <Card key={l.id} className='pipeline-card'>
-                                <CardHeader>
-                                  <CardTitle>
-                                    <button
-                                      type='button'
-                                      className='text-primary focus-visible:outline-ring rounded-sm text-left break-words underline-offset-2 hover:underline'
-                                      onClick={() => openLead(l.id)}
-                                    >
-                                      {l.name}
-                                    </button>
-                                  </CardTitle>
-                                  {l.company && <CardDescription>{l.company}</CardDescription>}
-                                </CardHeader>
-                                <CardContent className='flex flex-col gap-2'>
-                                  <p className='text-muted-foreground text-sm'>
-                                    {l.source.name} ·{' '}
-                                    {l.assignedTo
-                                      ? [l.assignedTo.firstName, l.assignedTo.lastName]
-                                          .filter(Boolean)
-                                          .join(' ') || 'Responsable asignado'
-                                      : 'Sin asignar'}
-                                  </p>
-                                  <NativeSelect
-                                    className='w-full'
-                                    aria-label={`Etapa de ${l.name}`}
-                                    value={l.commercialStage}
-                                    disabled={busy || (l.commercialStage === 'CLOSED' && !admin)}
-                                    onChange={(e) => void move(l, e.target.value as Stage)}
-                                  >
-                                    {Object.entries(stages).map(([k, v]) => (
-                                      <NativeSelectOption key={k} value={k}>
-                                        {v}
-                                      </NativeSelectOption>
-                                    ))}
-                                  </NativeSelect>
-                                </CardContent>
-                              </Card>
-                            ))}
-                            {!items.length && (
-                              <p className='pipeline-column-empty'>Sin leads en esta página.</p>
-                            )}
-                          </div>
-                        </section>
-                      );
-                    })}
+                            <div className='pipeline-column-cards'>
+                              {items.map((l) => (
+                                <PipelineLeadCard
+                                  key={l.id}
+                                  lead={l}
+                                  disabled={busy || (l.commercialStage === 'CLOSED' && !admin)}
+                                  onOpen={openLead}
+                                  onMove={(lead, target) => void move(lead, target)}
+                                />
+                              ))}
+                              {!items.length && (
+                                <p className='pipeline-column-empty'>Sin leads en esta página.</p>
+                              )}
+                            </div>
+                          </PipelineColumn>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                  <DragOverlay dropAnimation={null}>
+                    {draggedLead && (
+                      <div className='pipeline-drag-preview' aria-hidden='true'>
+                        <strong>{draggedLead.name}</strong>
+                        {draggedLead.company && <span>{draggedLead.company}</span>}
+                      </div>
+                    )}
+                  </DragOverlay>
+                </DndContext>
               )}
               <Pagination
                 page={page}

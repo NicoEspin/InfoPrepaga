@@ -5,6 +5,8 @@
 
 ## 1. Project mission and current repository structure
 
+**Estado actual: InfoPrepaga CRM ya está funcionando en producción.** Tratar los cambios como mantenimiento de una aplicación en uso: preservar datos existentes, compatibilidad de contratos y permisos. No ejecutar migraciones, seeds ni operaciones sobre producción sin autorización explícita; verificar los cambios en un entorno local o descartable antes de desplegar.
+
 Build **InfoPrepaga CRM**, a private sales-management platform for a health-insurance brokerage. The goal is to centralize lead intake, salesperson assignment, pipeline management, follow-ups, reporting, authorized Avalian record imports, and controlled AI/MCP integrations.
 
 **Actual root structure shown by the project owner:**

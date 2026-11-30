@@ -16,6 +16,7 @@ import { Field, FieldLabel } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import {
   type Activity,
+  type LeadNote,
   type Catalogs,
   type Page,
   type Seller,
@@ -77,6 +78,7 @@ export function CommercialProfileModal({
   const actor = identity.data;
   const admin = actor?.roles.includes('ADMIN') ?? false;
   const [page, setPage] = useState(1);
+  const [notesPage, setNotesPage] = useState(1);
   const [note, setNote] = useState('');
   const [editor, setEditor] = useState<'lead' | 'task' | null>(null);
   const action = useAction();
@@ -84,7 +86,12 @@ export function CommercialProfileModal({
   const profile = useQuery(commercialProfileOptions(actor?.id, leadId, opening));
   const history = useCrmQuery<Page<Activity>>(
     actor?.id,
-    `leads/${leadId}/history?page=${page}&pageSize=10`,
+    `leads/${leadId}/history?page=${page}&pageSize=10&excludeNotes=true`,
+    profile.isSuccess
+  );
+  const notes = useCrmQuery<Page<LeadNote>>(
+    actor?.id,
+    `leads/${leadId}/notes?page=${notesPage}&pageSize=10`,
     profile.isSuccess
   );
   const catalogs = useCrmQuery<Catalogs>(actor?.id, 'catalogs');
@@ -295,7 +302,7 @@ export function CommercialProfileModal({
               </Card>
               <Card>
                 <CardHeader>
-                  <CardTitle>Nueva nota</CardTitle>
+                  <CardTitle>Notas</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <form
@@ -311,7 +318,7 @@ export function CommercialProfileModal({
                           });
                           form.reset();
                           setNote('');
-                          setPage(1);
+                          setNotesPage(1);
                           await refresh();
                         },
                         'Nota guardada.',
@@ -320,7 +327,7 @@ export function CommercialProfileModal({
                     }}
                   >
                     <Field>
-                      <FieldLabel htmlFor='commercial-note'>Observación</FieldLabel>
+                      <FieldLabel htmlFor='commercial-note'>Nueva nota</FieldLabel>
                       <Textarea
                         name='text'
                         id='commercial-note'
@@ -345,6 +352,49 @@ export function CommercialProfileModal({
                       Guardar nota
                     </LoadingButton>
                   </form>
+                  <div className='mt-4 grid gap-3'>
+                    <Feedback
+                      error={notes.error}
+                      onRetry={() => void notes.refetch()}
+                      retrying={notes.isFetching}
+                    />
+                    {notes.isPending ? (
+                      <LoadingState label='Cargando notas…' rows={2} />
+                    ) : !notes.isError ? (
+                      <>
+                        <p className='text-muted-foreground text-sm'>Más recientes primero.</p>
+                        {!notes.data?.items.length && (
+                          <EmptyState
+                            title='Sin notas todavía'
+                            description='Las notas de este lead aparecerán aquí.'
+                          />
+                        )}
+                        <ol className='grid gap-3'>
+                          {notes.data?.items.map((entry) => (
+                            <li
+                              key={entry.id}
+                              className='grid gap-1 border-b pb-3 text-sm break-words last:border-b-0'
+                            >
+                              <p className='text-muted-foreground'>
+                                {format.format(new Date(entry.createdAt))} ·{' '}
+                                {personName(entry.author)}
+                              </p>
+                              <p className='whitespace-pre-wrap'>{entry.text}</p>
+                            </li>
+                          ))}
+                        </ol>
+                        {notes.data && (
+                          <Pagination
+                            page={notesPage}
+                            total={notes.data.total}
+                            pageSize={10}
+                            onPage={setNotesPage}
+                            busy={notes.isFetching}
+                          />
+                        )}
+                      </>
+                    ) : null}
+                  </div>
                 </CardContent>
               </Card>
               <Card>
@@ -448,11 +498,6 @@ export function CommercialProfileModal({
                                   <p>{String(item.detail.observations ?? '')}</p>
                                 </div>
                               )}
-                              {item.kind === 'note' && (
-                                <p className='whitespace-pre-wrap'>
-                                  {String(item.detail.text ?? '')}
-                                </p>
-                              )}
                               {item.kind === 'status' && (
                                 <p>
                                   {
@@ -469,11 +514,14 @@ export function CommercialProfileModal({
                                 </p>
                               )}
                               {item.kind === 'assigned' && (
-                                <p>
-                                  {item.detail.automatic
-                                    ? 'Reparto automático'
-                                    : 'Reasignación administrativa'}
-                                </p>
+                                <div>
+                                  <p>Nuevo responsable: {item.assignedToName ?? 'No disponible'}</p>
+                                  <p>
+                                    {item.detail.automatic
+                                      ? 'Reparto automático'
+                                      : 'Reasignación administrativa'}
+                                  </p>
+                                </div>
                               )}
                             </li>
                           ))}

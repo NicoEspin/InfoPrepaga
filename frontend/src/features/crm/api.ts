@@ -59,10 +59,17 @@ export type Task = {
 };
 export type Profile = Lead & { nextActivity: Task | null };
 export type Activity = {
+  assignedToName?: string | null;
   id: string;
   kind: string;
   detail: Record<string, unknown>;
   actor: Person | null;
+  createdAt: string;
+};
+export type LeadNote = {
+  id: string;
+  text: string;
+  author: Person | null;
   createdAt: string;
 };
 export type Page<T> = { items: T[]; total: number; page: number; pageSize: number };

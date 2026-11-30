@@ -24,6 +24,7 @@ model User {
   receivesLeads Boolean           @default(false)
   assignedLeads Lead[]
   notes         LeadNote[]
+  taskNotes     TaskNote[]
   tasks         CommercialTask[]  @relation("TaskOwner")
   createdTasks  CommercialTask[]  @relation("TaskCreator")
   activities    LeadActivity[]
@@ -378,11 +379,25 @@ model CommercialTask {
   version     Int          @default(1)
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
+  notes       TaskNote[]
 
   @@index([ownerId, dueAt])
   @@index([leadId, dueAt])
   @@index([completedAt])
   @@map("commercial_tasks")
+}
+
+model TaskNote {
+  id        String         @id @default(uuid())
+  taskId    String
+  task      CommercialTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  authorId  String
+  author    User           @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  text      String         @db.VarChar(500)
+  createdAt DateTime       @default(now())
+
+  @@index([taskId, createdAt, id])
+  @@map("task_notes")
 }
 
 model AssignmentState {

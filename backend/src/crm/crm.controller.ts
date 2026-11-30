@@ -21,6 +21,7 @@ import {
   EditLeadDto,
   EditTaskDto,
   LeadQueryDto,
+  HistoryQueryDto,
   NoteDto,
   PageDto,
   SourceActiveDto,
@@ -169,10 +170,20 @@ export class CrmController {
   @CrmResponse('activity', true)
   history(
     @Param('id', ParseUUIDPipe) id: string,
-    @Query() query: PageDto,
+    @Query() query: HistoryQueryDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.crm.history(id, query, actor);
+  }
+
+  @Get('leads/:id/notes')
+  @CrmResponse('noteEntry', true)
+  notes(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PageDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.crm.notes(id, query, actor);
   }
 
   @Post('leads/:id/notes')
@@ -189,6 +200,35 @@ export class CrmController {
   @CrmResponse('task', true)
   tasks(@Query() query: TaskQueryDto, @CurrentUser() actor: AuthenticatedUser) {
     return this.crm.tasks(query, actor);
+  }
+
+  @Get('tasks/:id')
+  @CrmResponse('task')
+  task(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.crm.task(id, actor);
+  }
+
+  @Get('tasks/:id/notes')
+  @CrmResponse('taskNote', true)
+  taskNotes(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PageDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.crm.taskNotes(id, query, actor);
+  }
+
+  @Post('tasks/:id/notes')
+  @CrmResponse('taskNote', false, 201)
+  taskNote(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: NoteDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.crm.taskNote(id, dto.text, actor);
   }
 
   @Post('tasks')

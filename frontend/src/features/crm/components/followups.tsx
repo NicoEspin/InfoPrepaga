@@ -31,6 +31,7 @@ import {
 } from '../api';
 import { EmptyState, Feedback, LoadingState, Pagination, RefreshButton, useAction } from './shared';
 import { TaskForm } from './task-form';
+import { TaskDetails } from './task-details';
 import '@/features/followups/components/followups.css';
 
 const priorityLabels = { HIGH: 'Alta', MEDIUM: 'Media', LOW: 'Baja' } as const;
@@ -43,6 +44,7 @@ export function CommercialFollowups({ actor, today }: { actor: Identity; today: 
   const debouncedSearch = useDebounce(filters.q, 300);
   const [page, setPage] = useState(1);
   const [editor, setEditor] = useState<{ task?: Task } | null>(null);
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const action = useAction();
   const refresh = useRefreshCrm();
@@ -209,6 +211,9 @@ export function CommercialFollowups({ actor, today }: { actor: Identity; today: 
                     {personName(task.owner)}
                   </p>
                   <div className='flex flex-wrap gap-2 pt-2'>
+                    <Button size='sm' variant='outline' onClick={() => setDetailTaskId(task.id)}>
+                      Ver detalle y notas
+                    </Button>
                     <Button size='sm' variant='outline' onClick={() => setEditor({ task })}>
                       Editar
                     </Button>
@@ -263,12 +268,20 @@ export function CommercialFollowups({ actor, today }: { actor: Identity; today: 
               onRangeChange={onRangeChange}
               onEdit={(item) => {
                 const task = tasks.find((value) => value.id === item.id);
-                if (task) setEditor({ task });
+                if (task) setDetailTaskId(task.id);
               }}
             />
           </div>
         </div>
         {editor && <TaskForm actor={user} task={editor.task} onClose={() => setEditor(null)} />}
+        {detailTaskId && (
+          <TaskDetails
+            key={`${user.id}-${detailTaskId}`}
+            actor={user}
+            taskId={detailTaskId}
+            onClose={() => setDetailTaskId(null)}
+          />
+        )}
       </div>
     </CrmContent>
   );

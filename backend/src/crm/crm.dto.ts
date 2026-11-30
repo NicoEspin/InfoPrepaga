@@ -43,6 +43,13 @@ export class PageDto {
   q?: string;
 }
 
+export class HistoryQueryDto extends PageDto {
+  @ApiPropertyOptional({ enum: ['true', 'false'], default: 'false' })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsIn(['true', 'false'])
+  excludeNotes?: string;
+}
+
 export class LeadQueryDto extends PageDto {
   @ApiPropertyOptional({
     enum: ['ACTIVE', 'HISTORICAL', 'UNCLASSIFIED', 'ALL'],

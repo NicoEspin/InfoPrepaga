@@ -129,6 +129,10 @@
   --stage-color: var(--primary);
   --stage-background: var(--muted);
 }
+.pipeline-column[data-drop-target='true'] {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
 .pipeline-column-heading {
   padding: 13px 15px 10px;
   border-radius: var(--radius);
@@ -194,6 +198,16 @@
   box-shadow: 0 2px 6px color-mix(in oklab, var(--foreground) 1%, transparent);
   --card-spacing: 12px;
   gap: 8px;
+}
+.pipeline-card[data-dragging='true'] {
+  opacity: 0.5;
+}
+.pipeline-drag-handle {
+  cursor: grab;
+  touch-action: none;
+}
+.pipeline-drag-handle:active {
+  cursor: grabbing;
 }
 .pipeline-card [data-slot='card-header'] {
   column-gap: 6px;

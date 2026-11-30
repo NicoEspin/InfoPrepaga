@@ -25,9 +25,19 @@ La importación administrativa de Excel, revisión de duplicados y carga reanuda
 | `PATCH /crm/leads/:id/assignment` | `{assignedToId,version}` | ADMIN |
 | `GET /crm/leads/:id/history` | Página de eventos con autor, tipo, detalle y fecha | Según asignación |
 | `POST /crm/leads/:id/notes` | `{text}` de 1–500 caracteres → nota con autor | Según asignación |
+| `GET /crm/leads/:id/notes` | Notas persistidas con autor, `page` y `pageSize`; orden `createdAt DESC, id DESC` | Según asignación |
 | `GET /crm/tasks` | Página de tareas y `counts:{pending,completed}` del conjunto filtrado | Según ámbito |
 | `POST /crm/tasks` | Campos de tarea; lead o contacto independiente | Según ámbito |
 | `PATCH /crm/tasks/:id` | Campos editables + `version`; `completed:true/false` completa/reabre | Según ámbito |
+| `GET /crm/tasks/:id` | Detalle actual con lead vinculado y responsable | Según ámbito |
+| `GET /crm/tasks/:id/notes` | Notas con autor y fecha; `page`, `pageSize`; más recientes primero | Según ámbito de la tarea |
+| `POST /crm/tasks/:id/notes` | `{text}` de 1–500 caracteres → nota inmutable con autor de la sesión | Según ámbito de la tarea |
+
+En Seguimientos, los eventos del calendario abren el detalle con acciones para editar, completar o reactivar. El listado ofrece «Ver detalle y notas». Las notas de la tarea se guardan en `task_notes`; las del lead vinculado utilizan los endpoints de notas del lead y aparecen también en su perfil. Son destinos independientes, con paginación propia. Sin lead vinculado solo se ofrecen notas de la tarea. Las notas no alteran el estado ni la versión de la tarea. Las lecturas y escrituras verifican `taskScope`: las tareas vinculadas (incluso completadas) y sus notas siguen la asignación vigente del lead; las independientes siguen a su propietario. Las escrituras usan el mismo bloqueo transaccional que las reasignaciones.
+
+Esta funcionalidad requiere la migración aditiva `20261130120000_task_notes`. No modifica registros existentes. Antes de publicar, seguir el procedimiento de [despliegue con migraciones](deploy-vps.md): respaldo, revisión y autorización para migrar producción. Aplicar la migración antes del backend y actualizar luego el frontend. Para revertir el código, se puede conservar la tabla nueva sin perder sus notas.
+
+El perfil muestra notas e historial en listados paginados independientes, con las más recientes primero. `GET /crm/leads/:id/history?excludeNotes=true` excluye eventos `note` antes de paginar y contar; sin ese parámetro conserva la respuesta histórica completa para compatibilidad. No se borran notas ni eventos de auditoría. Cada actividad incluye `assignedToName` (nombre actual del destinatario registrado en `detail.assignedToId`, o `null` si no se puede resolver). No se sustituye por el responsable actual del lead. Las cuentas dadas de baja siguen siendo resolubles mientras exista el registro; el nombre no es una instantánea inmutable. Este cambio no requiere migraciones. Desplegar el backend antes del frontend, que utiliza el nuevo listado de notas y el filtro.
 
 La identidad se consulta mediante `GET /users/me` y el BFF `GET /api/crm/session`. La creación de vendedores conserva `POST /auth/register` restringido a ADMIN; `POST /api/crm/users` lo intermedia y devuelve solo el usuario seguro, sin tokens. Las nuevas contraseñas requieren al menos 8 caracteres y como máximo 72 bytes UTF-8; no se modifican contraseñas existentes. Nombre y apellido admiten hasta 50 caracteres.
 
@@ -101,9 +111,13 @@ pnpm -C frontend build
 $env:CRM_TEST_DATABASE_URL='postgresql://crm_test@127.0.0.1:55487/starter_test'
 pnpm -C backend test:e2e --runInBand
 node scripts/verify-crm.mjs
+# Con Playwright disponible en el entorno (sin instalar dependencias adicionales):
+node scripts/verify-task-notes.cjs
 ```
 
 Las pruebas comerciales solo se ejecutan con `CRM_TEST_DATABASE_URL`; sin ella Jest las marca omitidas. Cada ejecución usa un esquema nuevo en `starter_test`, aplica migraciones y conserva los registros sintéticos para inspección. No borra ni usa esquemas existentes. El harness BFF arranca y detiene sus propios servidores 3320/3321; requiere builds actuales. `CRM_BROWSER_PREVIEW=true` los mantiene disponibles para inspección con cuentas sintéticas hasta Ctrl+C. No usar esos ejemplos fuera del entorno descartable.
+
+El harness de notas `scripts/verify-task-notes.cjs` utiliza los puertos 3333/3334 y Playwright/Chrome disponibles en el entorno; arranca y detiene sus propios servidores. Comprueba las vistas semanal y mensual, notas separadas, persistencia, completar/reactivar, edición, Escape y el diálogo en escritorio/móvil. La verificación local de la migración nueva conservó leads, tareas y notas existentes al actualizar desde el historial previo. Las tres pruebas de API de notas pasaron, incluyendo aislamiento tras reasignación y tareas independientes. La suite comercial completa obtuvo 10/11: su comprobación anterior de contraseña espera rechazar `short-pass`, aunque la política vigente admite desde ocho caracteres. El diff completo entre migraciones y esquema también muestra diferencias previas de claves foráneas, idénticas a `HEAD`; no hay divergencias nuevas en `task_notes`. No corregir migraciones aplicadas como parte de esta funcionalidad. La ejecución local usó Node 24.13.0, que emite una advertencia por estar debajo de la versión requerida por los paquetes.
 
 Los resultados concretos de esta entrega y las limitaciones operativas se registran en [deuda técnica](technical-debt.md).
 

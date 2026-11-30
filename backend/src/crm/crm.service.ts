@@ -24,6 +24,7 @@ import {
   EditLeadDto,
   EditTaskDto,
   LeadQueryDto,
+  HistoryQueryDto,
   PageDto,
   SourceDto,
   StatusDto,
@@ -726,12 +727,33 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
       return note;
     });
   }
-  async history(id: string, query: PageDto, actor: AuthenticatedUser) {
+  async notes(id: string, query: PageDto, actor: AuthenticatedUser) {
     return this.prisma.$transaction(
       async (tx) => {
         await this.visibleLead(tx, id, actor);
         const where = { leadId: id };
-        const items = await tx.leadActivity.findMany({
+        const items = await tx.leadNote.findMany({
+          where,
+          include: { author: { select: userSelect } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (query.page - 1) * query.pageSize,
+          take: query.pageSize,
+        });
+        const total = await tx.leadNote.count({ where });
+        return { items, total, page: query.page, pageSize: query.pageSize };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+  async history(id: string, query: HistoryQueryDto, actor: AuthenticatedUser) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.visibleLead(tx, id, actor);
+        const where = {
+          leadId: id,
+          ...(query.excludeNotes === 'true' && { kind: { not: 'note' } }),
+        };
+        const activities = await tx.leadActivity.findMany({
           where,
           include: { actor: { select: userSelect } },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -739,6 +761,41 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
           take: query.pageSize,
         });
         const total = await tx.leadActivity.count({ where });
+        // Resolve the owner recorded in each event, never the lead's current owner.
+        const recipientId = (entry: (typeof activities)[number]) => {
+          const detail = entry.detail;
+          return entry.kind === 'assigned' &&
+            detail &&
+            typeof detail === 'object' &&
+            !Array.isArray(detail) &&
+            typeof detail.assignedToId === 'string'
+            ? detail.assignedToId
+            : null;
+        };
+        const ids = [
+          ...new Set(
+            activities
+              .map(recipientId)
+              .filter((id): id is string => id !== null),
+          ),
+        ];
+        const recipients = ids.length
+          ? await tx.user.findMany({
+              where: { id: { in: ids } },
+              select: userSelect,
+            })
+          : [];
+        const names = new Map(
+          recipients.map((user) => [
+            user.id,
+            [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+              user.email,
+          ]),
+        );
+        const items = activities.map((entry) => ({
+          ...entry,
+          assignedToName: names.get(recipientId(entry) ?? '') ?? null,
+        }));
         return { items, total, page: query.page, pageSize: query.pageSize };
       },
       { isolationLevel: 'RepeatableRead' },
@@ -855,6 +912,46 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
       !Number.isFinite(new Date(value).getTime())
     )
       throw new BadRequestException('La fecha debe incluir zona horaria');
+  }
+  private async visibleTask(tx: Tx, id: string, actor: AuthenticatedUser) {
+    const task = await tx.commercialTask.findFirst({
+      where: { AND: [{ id }, taskScope(actor)] },
+      include: taskInclude,
+    });
+    if (!task) throw new NotFoundException('Tarea no encontrada');
+    return task;
+  }
+  async task(id: string, actor: AuthenticatedUser) {
+    return this.prisma.$transaction((tx) => this.visibleTask(tx, id, actor), {
+      isolationLevel: 'RepeatableRead',
+    });
+  }
+  async taskNotes(id: string, query: PageDto, actor: AuthenticatedUser) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.visibleTask(tx, id, actor);
+        const where = { taskId: id };
+        const items = await tx.taskNote.findMany({
+          where,
+          include: { author: { select: userSelect } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (query.page - 1) * query.pageSize,
+          take: query.pageSize,
+        });
+        const total = await tx.taskNote.count({ where });
+        return { items, total, page: query.page, pageSize: query.pageSize };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+  async taskNote(id: string, text: string, actor: AuthenticatedUser) {
+    return this.write(async (tx) => {
+      await this.visibleTask(tx, id, actor);
+      return tx.taskNote.create({
+        data: { taskId: id, authorId: actor.id, text },
+        include: { author: { select: userSelect } },
+      });
+    });
   }
   async editTask(id: string, dto: EditTaskDto, actor: AuthenticatedUser) {
     return this.write(async (tx) => {

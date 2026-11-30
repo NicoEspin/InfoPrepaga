@@ -199,6 +199,180 @@ suite('Commercial API with real PostgreSQL and sessions', () => {
     expect(assignments).toBe(12);
   });
 
+  it.each([false, true])(
+    'keeps task/lead notes separate and scoped after reassignment (completed=%s)',
+    async (completed) => {
+      const lead = await db.lead.create({
+        data: {
+          name: 'Notas y detalle sintéticos',
+          email: `${randomUUID()}@example.test`,
+          sourceId,
+          assignedToId: sellerAId,
+        },
+      });
+      const response = await api()
+        .post('/crm/tasks')
+        .set(auth(sellerA))
+        .send({ ...taskValues, leadId: lead.id })
+        .expect(201);
+      const task = response.body as CommercialTask;
+      await api().get(`/crm/tasks/${task.id}`).expect(401);
+      await api().get(`/crm/tasks/${task.id}`).set(auth(sellerB)).expect(404);
+      await api()
+        .get(`/crm/tasks/${task.id}/notes`)
+        .set(auth(sellerB))
+        .expect(404);
+      await api()
+        .post(`/crm/tasks/${task.id}/notes`)
+        .set(auth(sellerB))
+        .send({ text: 'Ajena' })
+        .expect(404);
+      for (const text of ['', ' ', 'a'.repeat(501)]) {
+        await api()
+          .post(`/crm/tasks/${task.id}/notes`)
+          .set(auth(sellerA))
+          .send({ text })
+          .expect(400);
+      }
+      await api()
+        .post(`/crm/tasks/${task.id}/notes`)
+        .set(auth(sellerA))
+        .send({ text: 'Autor falsificado', authorId: sellerBId })
+        .expect(400);
+      const note = await api()
+        .post(`/crm/tasks/${task.id}/notes`)
+        .set(auth(sellerA))
+        .send({ text: '  Solo en esta tarea  ' })
+        .expect(201);
+      expect(note.body).toMatchObject({
+        taskId: task.id,
+        authorId: sellerAId,
+        text: 'Solo en esta tarea',
+      });
+      await db.taskNote.createMany({
+        data: [
+          {
+            taskId: task.id,
+            authorId: sellerAId,
+            text: 'Anterior',
+            createdAt: new Date('2026-01-01T12:00:00Z'),
+          },
+          {
+            taskId: task.id,
+            authorId: sellerAId,
+            text: 'Intermedia',
+            createdAt: new Date('2026-02-01T12:00:00Z'),
+          },
+        ],
+      });
+      const first = await api()
+        .get(`/crm/tasks/${task.id}/notes?pageSize=1`)
+        .set(auth(sellerA))
+        .expect(200);
+      expect(first.body).toMatchObject({
+        total: 3,
+        items: [{ text: 'Solo en esta tarea', author: { id: sellerAId } }],
+      });
+      const second = await api()
+        .get(`/crm/tasks/${task.id}/notes?pageSize=1&page=2`)
+        .set(auth(admin))
+        .expect(200);
+      expect(second.body).toMatchObject({
+        total: 3,
+        items: [{ text: 'Intermedia' }],
+      });
+      expect(await db.leadNote.count({ where: { leadId: lead.id } })).toBe(0);
+      await api()
+        .post(`/crm/leads/${lead.id}/notes`)
+        .set(auth(sellerA))
+        .send({ text: 'Solo en el lead' })
+        .expect(201);
+      expect(await db.taskNote.count({ where: { taskId: task.id } })).toBe(3);
+      const leadNotes = await api()
+        .get(`/crm/leads/${lead.id}/notes`)
+        .set(auth(sellerA))
+        .expect(200);
+      expect(leadNotes.body).toMatchObject({
+        total: 1,
+        items: [{ text: 'Solo en el lead' }],
+      });
+      if (completed)
+        await api()
+          .patch(`/crm/tasks/${task.id}`)
+          .set(auth(sellerA))
+          .send({ version: task.version, completed: true })
+          .expect(200);
+      const currentLead = await db.lead.findUniqueOrThrow({
+        where: { id: lead.id },
+      });
+      await api()
+        .patch(`/crm/leads/${lead.id}/assignment`)
+        .set(auth(admin))
+        .send({ version: currentLead.version, assignedToId: sellerBId })
+        .expect(200);
+      for (const suffix of ['', '/notes']) {
+        await api()
+          .get(`/crm/tasks/${task.id}${suffix}`)
+          .set(auth(sellerA))
+          .expect(404);
+        await api()
+          .get(`/crm/tasks/${task.id}${suffix}`)
+          .set(auth(sellerB))
+          .expect(200);
+      }
+      await api()
+        .post(`/crm/tasks/${task.id}/notes`)
+        .set(auth(sellerA))
+        .send({ text: 'Ya no autorizada' })
+        .expect(404);
+      const detail = await api()
+        .get(`/crm/tasks/${task.id}`)
+        .set(auth(sellerB))
+        .expect(200);
+      await api()
+        .patch(`/crm/tasks/${task.id}`)
+        .set(auth(sellerB))
+        .send({
+          version: (detail.body as CommercialTask).version,
+          completed: !completed,
+        })
+        .expect(200);
+      const changed = await db.commercialTask.findUniqueOrThrow({
+        where: { id: task.id },
+      });
+      expect(Boolean(changed.completedAt)).toBe(!completed);
+      expect(await db.taskNote.count({ where: { taskId: task.id } })).toBe(3);
+    },
+  );
+
+  it('supports notes on standalone tasks without granting another vendor access', async () => {
+    const response = await api()
+      .post('/crm/tasks')
+      .set(auth(sellerA))
+      .send({ ...taskValues, contact: 'Contacto sin lead sintético' })
+      .expect(201);
+    const task = response.body as CommercialTask;
+    expect(task.leadId).toBeNull();
+    await api()
+      .post(`/crm/tasks/${task.id}/notes`)
+      .set(auth(sellerA))
+      .send({ text: 'Nota sin lead' })
+      .expect(201);
+    await api().get(`/crm/tasks/${task.id}`).set(auth(sellerB)).expect(404);
+    await api()
+      .get(`/crm/tasks/${task.id}/notes`)
+      .set(auth(sellerB))
+      .expect(404);
+    const notes = await api()
+      .get(`/crm/tasks/${task.id}/notes`)
+      .set(auth(admin))
+      .expect(200);
+    expect(notes.body).toMatchObject({
+      total: 1,
+      items: [{ text: 'Nota sin lead' }],
+    });
+  });
+
   it('enforces scope for search, detail, history, notes, editing and task counts', async () => {
     const other = await db.lead.findFirstOrThrow({
       where: { assignedToId: sellerBId },

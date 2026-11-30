@@ -18,9 +18,11 @@ const routes: Record<string, RegExp[]> = {
     new RegExp(`^lead-imports/${uuid}$`),
     new RegExp(`^leads/${uuid}$`),
     new RegExp(`^leads/${uuid}/history$`),
+    new RegExp(`^leads/${uuid}/notes$`),
     new RegExp(`^leads/${uuid}/import-appearances$`),
     new RegExp(`^leads/${uuid}/attachments(?:/${uuid}/download)?$`),
-    /^tasks$/
+    /^tasks$/,
+    new RegExp(`^tasks/${uuid}(?:/notes)?$`)
   ],
   POST: [
     /^integrations\/ycloud\/events\/[A-Za-z0-9_-]{1,160}\/retry$/,
@@ -30,6 +32,7 @@ const routes: Record<string, RegExp[]> = {
     /^leads$/,
     /^sources$/,
     /^tasks$/,
+    new RegExp(`^tasks/${uuid}/notes$`),
     /^users$/,
     new RegExp(`^leads/${uuid}/notes$`),
     new RegExp(`^leads/${uuid}/attachments$`)
