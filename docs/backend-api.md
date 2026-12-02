@@ -21,6 +21,7 @@ La importación administrativa de Excel, revisión de duplicados y carga reanuda
 | `POST /crm/leads` | `{name,sourceId,email?,phone?,company?,observations?}` → lead asignado o pendiente | ADMIN |
 | `GET /crm/leads/:id` | Lead con `nextActivity` o `null` | Según asignación |
 | `PATCH /crm/leads/:id` | Campos de contacto/observaciones + `version`; cambio de origen solo ADMIN | Según asignación |
+| `DELETE /crm/leads/:id` | `{version}` → `{deleted:true}`; borrado definitivo del lead y sus relaciones | ADMIN |
 | `PATCH /crm/leads/:id/status` | `{status,version}` | Según asignación |
 | `PATCH /crm/leads/:id/assignment` | `{assignedToId,version}` | ADMIN |
 | `GET /crm/leads/:id/history` | Página de eventos con autor, tipo, detalle y fecha | Según asignación |
@@ -42,6 +43,14 @@ El perfil muestra notas e historial en listados paginados independientes, con la
 La identidad se consulta mediante `GET /users/me` y el BFF `GET /api/crm/session`. La creación de vendedores conserva `POST /auth/register` restringido a ADMIN; `POST /api/crm/users` lo intermedia y devuelve solo el usuario seguro, sin tokens. Las nuevas contraseñas requieren al menos 8 caracteres y como máximo 72 bytes UTF-8; no se modifican contraseñas existentes. Nombre y apellido admiten hasta 50 caracteres.
 
 Paginación: `page` desde 1, `pageSize` de 1–100, por defecto 20. Respuesta `{items,total,page,pageSize}`. UUIDs para entidades, fechas ISO 8601 y `version` entero positivo. Campos desconocidos o `null` en campos no anulables devuelven 400. Para borrar un contacto opcional se puede enviar cadena vacía; siempre debe quedar teléfono o correo.
+
+### Eliminación definitiva de leads
+
+El perfil comercial ofrece «Eliminar lead» solo a ADMIN, con confirmación explícita y foco inicial en «Cancelar». NestJS vuelve a exigir ADMIN en el controlador y el servicio, incluso para leads asignados al propio vendedor. La confirmación envía la versión del perfil: una versión desactualizada devuelve 409; un lead inexistente, 404. Next.js conserva la validación de origen y sesión y reenvía el JSON de DELETE. Al finalizar, se cierra el perfil y se invalidan las consultas del CRM y del pipeline.
+
+Se borran físicamente el lead, sus movimientos de pipeline, tareas vinculadas (y sus notas), notas, actividades, adjuntos, filas y procedencias de importación, solicitudes web y eventos/reintentos YCloud vinculados. Los demás leads, tareas independientes, usuarios, orígenes y lotes de importación se conservan. Los contadores originales de los lotes y los reportes ya generados son históricos; no se recalculan. Las consultas comerciales nuevas dejan de contar al lead eliminado. Reimportar el archivo o volver a recibir una solicitud externa puede crear un nuevo lead, ya que se eliminan sus referencias de deduplicación.
+
+Los archivos se eliminan primero mediante el flujo existente de adjuntos, que conserva las claves pendientes si falla R2. El borrado final de las relaciones y del lead ocurre en una sola transacción con el bloqueo comercial habitual; vuelve a comprobar versión y ausencia de adjuntos nuevos. Un fallo de almacenamiento, conflicto o interrupción conserva el lead, pero los archivos ya eliminados no se restauran: actualizar el perfil y reintentar. La solicitud del BFF permite hasta 60 segundos; si vence o se pierde la conexión, verificar el estado antes de repetir. El registro operativo `lead-deleted` conserva solo identificadores del actor y del lead, sin datos de contacto. No requiere cambios de esquema ni migraciones. Desplegar backend antes de frontend.
 
 ### Filtros de leads
 

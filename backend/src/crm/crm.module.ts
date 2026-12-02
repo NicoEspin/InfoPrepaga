@@ -4,6 +4,7 @@ import { UsersModule } from '../users/users.module';
 import { Module } from '@nestjs/common';
 import { CrmController } from './crm.controller';
 import { CrmService } from './crm.service';
+import { LeadDeletionService } from './lead-deletion.service';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AttachmentsController } from './attachments.controller';
 import { AttachmentsService } from './attachments.service';
@@ -24,6 +25,7 @@ import { ImportMappingService } from './import-mapping.service';
     ImportMappingController,
   ],
   providers: [
+    LeadDeletionService,
     PipelineService,
     CrmService,
     AttachmentsService,

@@ -1,6 +1,15 @@
 'use client';
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from '@/components/ui/alert-dialog';
 import {
   Dialog,
   DialogContent,
@@ -81,6 +90,10 @@ export function CommercialProfileModal({
   const [notesPage, setNotesPage] = useState(1);
   const [note, setNote] = useState('');
   const [editor, setEditor] = useState<'lead' | 'task' | null>(null);
+  const [deletion, setDeletion] = useState<{ name: string; version: number } | null>(null);
+  const [deleteAttempted, setDeleteAttempted] = useState(false);
+  const cancelDeletion = useRef<HTMLButtonElement>(null);
+  const client = useQueryClient();
   const action = useAction();
   const refresh = useRefreshCrm();
   const profile = useQuery(commercialProfileOptions(actor?.id, leadId, opening));
@@ -154,6 +167,18 @@ export function CommercialProfileModal({
                 <p>Ingreso: {format.format(new Date(lead.createdAt))}</p>
               </div>
               <div className='flex flex-wrap gap-2'>
+                {admin && (
+                  <Button
+                    variant='destructive'
+                    disabled={action.pending}
+                    onClick={() => {
+                      setDeleteAttempted(false);
+                      setDeletion({ name: lead.name, version: lead.version });
+                    }}
+                  >
+                    Eliminar lead
+                  </Button>
+                )}
                 <Button
                   variant='outline'
                   disabled={action.pending || !catalogs.data}
@@ -544,6 +569,58 @@ export function CommercialProfileModal({
             <Feedback error={action.error} message={action.message} pending={action.pending} />
             <ImportAppearances key={leadId} actorId={actor.id} leadId={leadId} />
             <Attachments leadId={leadId} actorId={actor.id} />
+            <AlertDialog
+              open={Boolean(deletion)}
+              onOpenChange={(open) => {
+                if (!open && !action.pending) setDeletion(null);
+              }}
+            >
+              <AlertDialogContent initialFocus={cancelDeletion} aria-busy={action.pending}>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Eliminar este lead definitivamente?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Se eliminará {deletion?.name} de Leads y del pipeline, junto con sus tareas,
+                    notas, historial y archivos adjuntos. Esta acción no se puede deshacer.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <Feedback error={deleteAttempted ? action.error : null} />
+                <AlertDialogFooter>
+                  <AlertDialogCancel ref={cancelDeletion} disabled={action.pending}>
+                    Cancelar
+                  </AlertDialogCancel>
+                  <LoadingButton
+                    variant='destructive'
+                    loading={action.pending && action.active === 'delete'}
+                    loadingLabel='Eliminando lead…'
+                    disabled={action.pending || !deletion}
+                    onClick={() => {
+                      if (!deletion) return;
+                      setDeleteAttempted(true);
+                      void action.run(
+                        async () => {
+                          await crmRequest(`leads/${leadId}`, {
+                            method: 'DELETE',
+                            body: JSON.stringify({ version: deletion.version })
+                          });
+                          await client.cancelQueries({
+                            queryKey: ['crm', actor.id, 'profile', leadId]
+                          });
+                          onClose();
+                          await Promise.all([
+                            refresh(),
+                            client.invalidateQueries({ queryKey: ['pipeline', actor.id] })
+                          ]);
+                        },
+                        'Lead eliminado definitivamente.',
+                        'delete'
+                      );
+                    }}
+                  >
+                    Eliminar definitivamente
+                  </LoadingButton>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
             {editor === 'lead' && catalogs.data && (
               <LeadForm
                 lead={lead}

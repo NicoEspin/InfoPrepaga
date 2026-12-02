@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -8,11 +9,17 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { CrmService } from './crm.service';
+import { LeadDeletionService } from './lead-deletion.service';
 import {
   AssignmentDto,
   PortfolioBulkDto,
@@ -29,6 +36,7 @@ import {
   StatusDto,
   TaskQueryDto,
   UserSettingsDto,
+  VersionDto,
 } from './crm.dto';
 import { CrmResponse } from './crm.responses';
 
@@ -37,7 +45,10 @@ import { CrmResponse } from './crm.responses';
 @Roles('ADMIN', 'VENDEDOR')
 @Controller('crm')
 export class CrmController {
-  constructor(private readonly crm: CrmService) {}
+  constructor(
+    private readonly crm: CrmService,
+    private readonly deletion: LeadDeletionService,
+  ) {}
 
   @Get('catalogs')
   @CrmResponse('catalogs')
@@ -126,6 +137,26 @@ export class CrmController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.crm.editLead(id, dto, actor);
+  }
+
+  @Delete('leads/:id')
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary: 'Eliminar definitivamente el lead y sus relaciones comerciales',
+  })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      properties: { deleted: { type: 'boolean', enum: [true] } },
+      required: ['deleted'],
+    },
+  })
+  deleteLead(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VersionDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.deletion.remove(id, dto.version, actor);
   }
 
   @Get('leads/:id/import-appearances')

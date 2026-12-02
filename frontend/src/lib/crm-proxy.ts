@@ -48,7 +48,11 @@ const routes: Record<string, RegExp[]> = {
     new RegExp(`^users/${uuid}$`),
     new RegExp(`^sources/${uuid}$`)
   ],
-  DELETE: [/^import-mappings$/, new RegExp(`^leads/${uuid}/attachments/${uuid}$`)]
+  DELETE: [
+    /^import-mappings$/,
+    new RegExp(`^leads/${uuid}$`),
+    new RegExp(`^leads/${uuid}/attachments/${uuid}$`)
+  ]
 };
 
 export async function handle(
@@ -87,7 +91,9 @@ export async function handle(
     const contentType = request.headers.get('content-type') ?? '';
     if (
       request.method !== 'GET' &&
-      (request.method !== 'DELETE' || endpoint === 'import-mappings')
+      (request.method !== 'DELETE' ||
+        endpoint === 'import-mappings' ||
+        new RegExp(`^leads/${uuid}$`).test(endpoint))
     ) {
       if (
         upload
@@ -128,7 +134,10 @@ export async function handle(
           : `/crm/${endpoint}`;
     const upstream = await backendFetch(`${upstreamPath}${request.nextUrl.search}`, {
       method: request.method,
-      ...(endpoint.startsWith('reports') && { signal: AbortSignal.timeout(60000) }),
+      ...((endpoint.startsWith('reports') ||
+        (request.method === 'DELETE' && new RegExp(`^leads/${uuid}$`).test(endpoint))) && {
+        signal: AbortSignal.timeout(60000)
+      }),
       headers: {
         Authorization: `Bearer ${token}`,
         ...(body && { 'Content-Type': contentType })

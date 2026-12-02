@@ -7,6 +7,7 @@ import request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { AccountsService } from '../src/users/accounts.service';
 import { CrmService } from '../src/crm/crm.service';
+import { R2Service } from '../src/crm/r2.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { App } from 'supertest/types';
 import type { Lead, CommercialTask } from '@prisma/client';
@@ -116,6 +117,210 @@ suite('Commercial API with real PostgreSQL and sessions', () => {
   afterAll(async () => {
     if (app) await app.close();
     if (db) await db.$disconnect();
+  });
+
+  it('hard-deletes a lead and every linked record, with admin-only access and version checks', async () => {
+    const lead = await db.lead.create({
+      data: {
+        name: 'Lead sintético para eliminar',
+        sourceId,
+        assignedToId: sellerAId,
+        commercialStage: 'FOLLOW_UP',
+      },
+    });
+    const untouched = await db.lead.create({
+      data: {
+        name: 'Lead sintético conservado',
+        sourceId,
+        assignedToId: sellerBId,
+      },
+    });
+    const task = await db.commercialTask.create({
+      data: {
+        ...taskValues,
+        priority: 'MEDIUM',
+        leadId: lead.id,
+        ownerId: sellerAId,
+      },
+    });
+    await db.taskNote.create({
+      data: { taskId: task.id, authorId: sellerAId, text: 'Nota sintética' },
+    });
+    await db.leadNote.create({
+      data: { leadId: lead.id, authorId: sellerAId, text: 'Nota sintética' },
+    });
+    await db.leadActivity.create({
+      data: {
+        leadId: lead.id,
+        actorId: adminId,
+        kind: 'registered',
+        detail: {},
+      },
+    });
+    await db.commercialMovement.create({
+      data: {
+        leadId: lead.id,
+        from: 'NEW',
+        to: 'FOLLOW_UP',
+        sourceId,
+        actorId: adminId,
+        leadVersion: 1,
+      },
+    });
+    const batch = await db.leadImportBatch.create({
+      data: {
+        ownerId: adminId,
+        fileName: 'sintetico.xlsx',
+        sheets: ['Hoja1'],
+        warnings: [],
+        expiresAt: new Date(Date.now() + 60000),
+        total: 1,
+      },
+    });
+    await db.leadImportRow.create({
+      data: {
+        batchId: batch.id,
+        sheet: 'Hoja1',
+        rowNumber: 1,
+        group: 'synthetic',
+        name: 'Sintético',
+        nameCandidates: [],
+        nameResolved: true,
+        formulaFields: [],
+        email: '',
+        phone: '',
+        observations: '',
+        metadata: {},
+        advisor: '',
+        reviewedMatches: [],
+        leadId: lead.id,
+      },
+    });
+    await db.leadImportAppearance.create({
+      data: {
+        fingerprint: randomUUID(),
+        leadId: lead.id,
+        batchId: batch.id,
+        fileName: 'sintetico.xlsx',
+        sheet: 'Hoja1',
+        rowNumber: 1,
+        sourceId,
+        original: {},
+      },
+    });
+    await db.landingSubmission.create({
+      data: {
+        landing: 'synthetic',
+        submissionId: randomUUID(),
+        requestHash: 'synthetic',
+        controllerId: 'synthetic',
+        formId: 'test',
+        privacyVersion: 'test',
+        consent: true,
+        payload: {},
+        leadId: lead.id,
+        sourceId,
+      },
+    });
+    const event = await db.yCloudInboundEvent.create({
+      data: {
+        id: randomUUID(),
+        eventType: 'synthetic',
+        apiVersion: 'v2',
+        emittedAt: new Date(),
+        leadId: lead.id,
+        status: 'PROCESSED',
+      },
+    });
+    await db.yCloudInboundRetry.create({
+      data: {
+        eventId: event.id,
+        actorId: adminId,
+        previousStatus: 'REVIEW',
+        previousAttempts: 1,
+      },
+    });
+    await db.leadAttachment.create({
+      data: {
+        leadId: lead.id,
+        objectKey: `leads/${lead.id}/synthetic`,
+        name: 'sintetico.pdf',
+        contentType: 'application/pdf',
+        size: 16,
+      },
+    });
+    const storage = jest
+      .spyOn(app.get(R2Service), 'remove')
+      .mockResolvedValue();
+    try {
+      for (const token of [sellerA, sellerB]) {
+        await api()
+          .delete(`/crm/leads/${lead.id}`)
+          .set(auth(token))
+          .send({ version: 1 })
+          .expect(403);
+      }
+      await api()
+        .delete(`/crm/leads/${lead.id}`)
+        .send({ version: 1 })
+        .expect(401);
+      await api()
+        .delete(`/crm/leads/${lead.id}`)
+        .set(auth(admin))
+        .send({})
+        .expect(400);
+      await api()
+        .delete(`/crm/leads/${lead.id}`)
+        .set(auth(admin))
+        .send({ version: 2 })
+        .expect(409);
+      expect(storage).not.toHaveBeenCalled();
+      await api()
+        .delete(`/crm/leads/${lead.id}`)
+        .set(auth(admin))
+        .send({ version: 1 })
+        .expect(200, { deleted: true });
+      expect(storage).toHaveBeenCalledWith(`leads/${lead.id}/synthetic`);
+      const where = { leadId: lead.id };
+      expect(await db.lead.findUnique({ where: { id: lead.id } })).toBeNull();
+      for (const count of await Promise.all([
+        db.commercialTask.count({ where }),
+        db.taskNote.count({ where: { taskId: task.id } }),
+        db.leadNote.count({ where }),
+        db.leadActivity.count({ where }),
+        db.commercialMovement.count({ where }),
+        db.leadImportAppearance.count({ where }),
+        db.leadImportRow.count({ where }),
+        db.landingSubmission.count({ where }),
+        db.yCloudInboundRetry.count({ where: { eventId: event.id } }),
+        db.yCloudInboundEvent.count({ where }),
+        db.leadAttachment.count({ where }),
+      ]))
+        expect(count).toBe(0);
+      expect(await db.lead.count({ where: { id: untouched.id } })).toBe(1);
+      expect(await db.leadImportBatch.count({ where: { id: batch.id } })).toBe(
+        1,
+      );
+      await api().get(`/crm/leads/${lead.id}`).set(auth(admin)).expect(404);
+      await api()
+        .delete(`/crm/leads/${lead.id}`)
+        .set(auth(admin))
+        .send({ version: 1 })
+        .expect(404);
+      const list = await api()
+        .get('/crm/leads?q=Lead sintético para eliminar')
+        .set(auth(admin))
+        .expect(200);
+      expect((list.body as { total: number }).total).toBe(0);
+      const pipeline = await api()
+        .get('/crm/pipeline')
+        .set(auth(admin))
+        .expect(200);
+      expect(JSON.stringify(pipeline.body)).not.toContain(lead.id);
+    } finally {
+      storage.mockRestore();
+      await db.lead.delete({ where: { id: untouched.id } });
+    }
   });
 
   it('keeps unassigned leads private and resumes FIFO distribution atomically', async () => {
@@ -632,7 +837,7 @@ suite('Commercial API with real PostgreSQL and sessions', () => {
     await api()
       .post('/auth/register')
       .set(auth(admin))
-      .send({ email: 'weak@example.com', password: 'short-pass' })
+      .send({ email: 'weak@example.com', password: 'short' })
       .expect(400);
     await api()
       .get('/crm/leads?page=99999999999999999')
@@ -701,7 +906,7 @@ suite('Commercial API with real PostgreSQL and sessions', () => {
       .set(auth(admin))
       .send({ status: 'CLOSED', version: lead.version })
       .expect(400);
-    await api().delete(`/crm/leads/${lead.id}`).set(auth(admin)).expect(404);
+    await api().delete(`/crm/leads/${lead.id}`).set(auth(admin)).expect(400);
     await api().get('/crm/leads/export').set(auth(sellerA)).expect(400);
   });
 

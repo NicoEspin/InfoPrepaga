@@ -39,6 +39,18 @@ try {
   const item = `${root}/${itemId}`;
   assert.equal((await DELETE(req(item, 'DELETE'), context(item))).status, 200);
   assert.equal(calls.at(-1).init.body, undefined);
+  const leadPath = `leads/${leadId}`;
+  const deletionBody = JSON.stringify({ version: 3 });
+  assert.equal((await DELETE(req(leadPath, 'DELETE', deletionBody, { 'content-type': 'application/json' }), context(leadPath))).status, 200);
+  assert.equal(calls.at(-1).path, `/crm/${leadPath}`);
+  assert.equal(calls.at(-1).init.method, 'DELETE');
+  assert.equal(calls.at(-1).init.body, deletionBody);
+  const deletionCalls = calls.length;
+  assert.equal((await DELETE(req(leadPath, 'DELETE', deletionBody, { 'content-type': 'application/json', origin: 'https://untrusted.invalid' }), context(leadPath))).status, 403);
+  assert.equal((await DELETE(req(leadPath, 'DELETE', deletionBody, { 'content-type': 'application/json', cookie: '' }), context(leadPath))).status, 401);
+  assert.equal((await DELETE(req(leadPath, 'DELETE'), context(leadPath))).status, 415);
+  assert.equal((await DELETE(req(leadPath, 'DELETE', '{', { 'content-type': 'application/json' }), context(leadPath))).status, 400);
+  assert.equal(calls.length, deletionCalls);
   assert.equal((await PATCH(req(item, 'PATCH', JSON.stringify({ name: 'Nuevo.pdf', version: 1 }), { 'content-type': 'application/json' }), context(item))).status, 200);
   assert.equal((await GET(req(`${item}/download`, 'GET'), context(`${item}/download`))).status, 200);
   const count = calls.length;
@@ -46,7 +58,7 @@ try {
   assert.equal((await POST(req(root, 'POST', body, { cookie: '' }), context(root))).status, 401);
   assert.equal((await POST(req(root, 'POST', '{}', { 'content-type': 'application/json' }), context(root))).status, 415);
   assert.equal((await DELETE(req(root, 'DELETE'), context(root))).status, 404);
-  assert.equal((await POST(req(root, 'POST', new Uint8Array(10 * 1024 * 1024 + 8193), { 'content-type': 'multipart/form-data; boundary=synthetic' }), context(root))).status, 413);
+  assert.equal((await POST(req(root, 'POST', new Uint8Array(10 * 1024 * 1024 + 32769), { 'content-type': 'multipart/form-data; boundary=synthetic' }), context(root))).status, 413);
   assert.equal(calls.length, count, 'Rejected requests must not reach NestJS');
   console.log('PASS: multipart byte preservation, authenticated CRUD proxy, private responses, origin/session checks, route allowlist and upload size limit');
 } finally {
