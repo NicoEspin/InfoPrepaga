@@ -20,6 +20,10 @@ import { CrmContent } from '@/components/layout/crm-content';
 import { CrmPageHeader } from '@/components/layout/crm-page-header';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import { LeadPhoneCell } from '@/features/leads/components/lead-phone-cell';
+import { TaskDetails } from '@/features/crm/components/task-details';
 import { Input } from '@/components/ui/input';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -61,6 +65,13 @@ const monthFormat = new Intl.DateTimeFormat('es-AR', {
 });
 
 const stageEntries = Object.entries(stages) as [Stage, string][];
+const activityDateFormat = new Intl.DateTimeFormat('es-AR', {
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'America/Argentina/Buenos_Aires'
+});
 
 const moveWithArrows: KeyboardCoordinateGetter = (event, { context, currentCoordinates }) => {
   if (event.code !== KeyboardCode.Left && event.code !== KeyboardCode.Right) return;
@@ -95,11 +106,15 @@ function PipelineColumn({ stage, children }: { stage: Stage; children: ReactNode
 function PipelineLeadCard({
   lead,
   disabled,
+  statusLabel,
+  onActivity,
   onOpen,
   onMove
 }: {
   lead: PipelineLead;
   disabled: boolean;
+  statusLabel: string;
+  onActivity: (id: string) => void;
   onOpen: (id: string) => void;
   onMove: (lead: PipelineLead, target: Stage) => void;
 }) {
@@ -109,18 +124,42 @@ function PipelineLeadCard({
   });
 
   return (
-    <Card ref={setNodeRef} className='pipeline-card' data-dragging={isDragging || undefined}>
+    <Card
+      ref={setNodeRef}
+      className='pipeline-card pipeline-lead-card'
+      data-dragging={isDragging || undefined}
+    >
       <CardHeader>
-        <CardTitle>
-          <button
-            type='button'
-            className='text-primary focus-visible:outline-ring rounded-sm text-left break-words underline-offset-2 hover:underline'
-            onClick={() => onOpen(lead.id)}
-          >
-            {lead.name}
-          </button>
-        </CardTitle>
-        {lead.company && <CardDescription>{lead.company}</CardDescription>}
+        <div className='pipeline-lead-identity'>
+          <Avatar aria-hidden='true'>
+            <AvatarFallback>
+              {lead.name
+                .trim()
+                .split(/\s+/)
+                .filter(Boolean)
+                .filter((_, index, parts) => index === 0 || index === parts.length - 1)
+                .map((part) => Array.from(part)[0])
+                .join('')
+                .toLocaleUpperCase('es-AR') || '?'}
+            </AvatarFallback>
+          </Avatar>
+          <div className='min-w-0'>
+            <CardTitle>
+              <button
+                type='button'
+                className='text-primary focus-visible:outline-ring rounded-sm text-left break-words underline-offset-2 hover:underline'
+                onClick={() => onOpen(lead.id)}
+              >
+                {lead.name}
+              </button>
+            </CardTitle>
+            {lead.company && (
+              <CardDescription className='truncate' title={lead.company}>
+                {lead.company}
+              </CardDescription>
+            )}
+          </div>
+        </div>
         <CardAction>
           <Button
             {...attributes}
@@ -138,13 +177,58 @@ function PipelineLeadCard({
         </CardAction>
       </CardHeader>
       <CardContent className='flex flex-col gap-2'>
-        <p className='text-muted-foreground text-sm'>
-          {lead.source.name} ·{' '}
-          {lead.assignedTo
-            ? [lead.assignedTo.firstName, lead.assignedTo.lastName].filter(Boolean).join(' ') ||
-              'Responsable asignado'
-            : 'Sin asignar'}
+        <LeadPhoneCell phone={lead.phone} compact />
+        <div className='pipeline-lead-meta'>
+          <Badge
+            variant='secondary'
+            className='max-w-full whitespace-normal'
+            title='Estado de contacto'
+          >
+            {statusLabel}
+          </Badge>
+          <span
+            className='text-muted-foreground truncate text-xs'
+            title={`Origen: ${lead.source.name}`}
+          >
+            {lead.source.name}
+          </span>
+        </div>
+        <p className='pipeline-lead-owner' title='Responsable'>
+          <Icons.user aria-hidden='true' />
+          <span>
+            {lead.assignedTo
+              ? [lead.assignedTo.firstName, lead.assignedTo.lastName].filter(Boolean).join(' ') ||
+                'Responsable asignado'
+              : 'Sin asignar'}
+          </span>
         </p>
+        <div className='pipeline-lead-activity'>
+          <Icons.calendar aria-hidden='true' />
+          {lead.nextActivity ? (
+            <>
+              <div className='min-w-0 flex-1'>
+                <p className='truncate' title={lead.nextActivity.title}>
+                  {lead.nextActivity.title}
+                </p>
+                <time dateTime={lead.nextActivity.dueAt} title='Fecha y hora · Buenos Aires'>
+                  {activityDateFormat.format(new Date(lead.nextActivity.dueAt))}
+                </time>
+              </div>
+              <Button
+                type='button'
+                variant='ghost'
+                size='icon-sm'
+                title='Abrir actividad'
+                aria-label={`Abrir actividad ${lead.nextActivity.title} de ${lead.name}`}
+                onClick={() => onActivity(lead.nextActivity!.id)}
+              >
+                <Icons.arrowRight aria-hidden='true' />
+              </Button>
+            </>
+          ) : (
+            <span>Sin próxima actividad</span>
+          )}
+        </div>
         <NativeSelect
           className='w-full'
           aria-label={`Etapa de ${lead.name}`}
@@ -205,6 +289,7 @@ export function CommercialPipeline({
   const [correction, setCorrection] = useState<{ lead: PipelineLead; stage: Stage } | null>(null);
   const [reason, setReason] = useState('');
   const [draggedLead, setDraggedLead] = useState<PipelineLead | null>(null);
+  const [activityId, setActivityId] = useState<string | null>(null);
   const boardViewport = useRef<HTMLDivElement>(null);
   const dndId = useId();
   const sensors = useSensors(
@@ -472,6 +557,11 @@ export function CommercialPipeline({
                                 <PipelineLeadCard
                                   key={l.id}
                                   lead={l}
+                                  statusLabel={
+                                    catalogs.data?.statuses.find((status) => status.id === l.status)
+                                      ?.name ?? 'Estado no disponible'
+                                  }
+                                  onActivity={setActivityId}
                                   disabled={busy || (l.commercialStage === 'CLOSED' && !admin)}
                                   onOpen={openLead}
                                   onMove={(lead, target) => void move(lead, target)}
@@ -505,6 +595,16 @@ export function CommercialPipeline({
               />
             </>
           )
+        )}
+        {activityId && (
+          <TaskDetails
+            actor={actor}
+            taskId={activityId}
+            onClose={() => {
+              setActivityId(null);
+              void client.invalidateQueries({ queryKey: ['pipeline', actor.id] });
+            }}
+          />
         )}
         <Dialog
           open={!!correction}

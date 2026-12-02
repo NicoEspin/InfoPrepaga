@@ -68,11 +68,19 @@ export class PipelineService {
             id: true,
             name: true,
             company: true,
+            phone: true,
+            status: true,
             version: true,
             commercialStage: true,
             source: { select: { id: true, name: true } },
             assignedTo: {
               select: { id: true, firstName: true, lastName: true },
+            },
+            tasks: {
+              where: { completedAt: null },
+              orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+              take: 1,
+              select: { id: true, title: true, dueAt: true },
             },
           },
           orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
@@ -80,7 +88,15 @@ export class PipelineService {
           take: query.pageSize,
         });
         const total = await tx.lead.count({ where });
-        return { items, total, page: query.page, pageSize: query.pageSize };
+        return {
+          items: items.map(({ tasks, ...lead }) => ({
+            ...lead,
+            nextActivity: tasks[0] ?? null,
+          })),
+          total,
+          page: query.page,
+          pageSize: query.pageSize,
+        };
       },
       { isolationLevel: 'RepeatableRead' },
     );

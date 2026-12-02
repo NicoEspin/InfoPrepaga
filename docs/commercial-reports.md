@@ -28,6 +28,8 @@ No se hace backfill de etapas o ventas. El estado “Ya contrató” permanece i
 
 ## Pipeline, venta y permisos
 
+Las tarjetas muestran iniciales, teléfono con acceso manual a WhatsApp, estado de contacto, origen y responsable. `GET /crm/pipeline` agrega `phone`, `status` y `nextActivity` (`{ id, title, dueAt }` o `null`). La actividad es la tarea vinculada pendiente con menor `dueAt`, desempate por ID; incluye vencidas y excluye completadas, igual que el perfil. Solo se consulta una por lead dentro del alcance autorizado del tablero. El botón abre el detalle existente de tareas, que vuelve a validar acceso en el backend. Las fechas se presentan en Buenos Aires. No hay migración ni envío automático de mensajes.
+
 El tablero abre en el mes actual de Buenos Aires y permite elegir un mes anterior. Solo muestra leads en gestión (`ACTIVE`) y sus etapas vigentes. La captación nueva se ubica por su alta en el CRM. La cartera migrada se ubica por la fecha original válida del Excel. Los migrados sin esa fecha se consultan desde Leads.
 
 Etapas: Nuevo, Contactado, En seguimiento, Propuesta enviada y Cerrado. Se permite saltar etapas. Entrar en Cerrado representa una venta ganada, con la fecha del movimiento y la atribución de responsable/origen de ese instante. El actor administrativo que ejecuta el movimiento no reemplaza al responsable comercial.
