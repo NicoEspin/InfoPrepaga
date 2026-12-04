@@ -323,7 +323,7 @@ export function CommercialPipeline({
 
   async function move(lead: PipelineLead, target: Stage, correctionReason?: string) {
     if (lead.commercialStage === target || lock.current) return;
-    if (lead.commercialStage === 'CLOSED' && !correctionReason) {
+    if (lead.commercialStage === 'PROPOSAL' && !correctionReason) {
       if (admin) {
         setCorrection({ lead, stage: target });
         setReason('');
@@ -355,7 +355,7 @@ export function CommercialPipeline({
       <div className='pipeline-content flex flex-col gap-4'>
         <CrmPageHeader
           title='Pipeline comercial'
-          description='Un recorrido por lead. Entrar en Cerrado registra una venta ganada.'
+          description='Un recorrido por lead. Entrar en Venta registra una venta ganada. No califica conserva el lead y permite recuperarlo.'
         />
         <fieldset className='bg-card grid min-w-0 gap-3 rounded-lg border p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3 xl:grid-cols-5'>
           <legend className='sr-only'>Filtros del pipeline</legend>
@@ -480,8 +480,9 @@ export function CommercialPipeline({
         <Feedback error={error} message={message} pending={busy} />
         <p className='pipeline-instructions'>
           Arrastrá desde el agarre de la tarjeta o usá el selector para cambiar de etapa. Los
-          estados de contacto son independientes de estas etapas. Solo ADMIN puede corregir un
-          cierre. El responsable de la venta es quien tenía asignado el lead.
+          estados de contacto son independientes de estas etapas. Solo ADMIN puede corregir una
+          venta. Podés recuperar tus leads de No califica moviéndolos a otra etapa. El responsable
+          de la venta es quien tenía asignado el lead.
         </p>
         {leads.isPending ? (
           <LoadingState />
@@ -562,7 +563,7 @@ export function CommercialPipeline({
                                       ?.name ?? 'Estado no disponible'
                                   }
                                   onActivity={setActivityId}
-                                  disabled={busy || (l.commercialStage === 'CLOSED' && !admin)}
+                                  disabled={busy || (l.commercialStage === 'PROPOSAL' && !admin)}
                                   onOpen={openLead}
                                   onMove={(lead, target) => void move(lead, target)}
                                 />
@@ -614,7 +615,7 @@ export function CommercialPipeline({
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Corregir cierre</DialogTitle>
+              <DialogTitle>Corregir venta</DialogTitle>
               <DialogDescription>
                 Reabrir elimina la venta vigente desde este movimiento. El cierre previo se conserva
                 para cortes históricos.

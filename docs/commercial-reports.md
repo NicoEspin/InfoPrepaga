@@ -26,15 +26,23 @@ La primera asignación se obtiene del historial persistido; una asignación post
 
 No se hace backfill de etapas o ventas. El estado “Ya contrató” permanece independiente de una venta de InfoPrepaga.
 
+## Cambio de nombres en producción · cálculo 3
+
+Se mantienen los códigos del enum, contratos REST y datos persistidos: `NEW` → Nuevo, `CONTACTED` → Contactado, `FOLLOW_UP` → Cotizado (antes En seguimiento), `PROPOSAL` → Venta (antes Propuesta enviada), `CLOSED` → No califica (antes Cerrado). Es la equivalencia confirmada por el propietario para los registros existentes.
+
+No se agregan migraciones ni se reescriben leads, movimientos, actividades o reportes. Los análisis nuevos usan versión de cálculo 3: una venta vigente corresponde al último movimiento `PROPOSAL`, incluso al consultar períodos anteriores; `CLOSED` no cuenta como venta. Los reportes guardados de versiones 1 y 2 mantienen sus cifras y etiquetas originales tanto en pantalla como en PDF. Los resultados de versiones diferentes no son directamente comparables.
+
+Para publicar este cambio se deben desplegar backend y frontend juntos mediante el flujo habitual de [actualización del VPS](deploy-vps.md), sin habilitar migraciones por este cambio. La publicación requiere autorización del propietario. Verificar en local o entorno descartable que los mismos IDs y cantidades de leads permanezcan en cada código, que las cinco etiquetas aparezcan en el orden solicitado y que No califica pueda recuperarse sin perder historial. Ante una reversión, volver ambos servicios a la versión previa: los datos son compatibles, pero esa versión volverá a interpretar `CLOSED` como venta; los reportes versión 3 deben consultarse con esta versión o posterior.
+
 ## Pipeline, venta y permisos
 
 Las tarjetas muestran iniciales, teléfono con acceso manual a WhatsApp, estado de contacto, origen y responsable. `GET /crm/pipeline` agrega `phone`, `status` y `nextActivity` (`{ id, title, dueAt }` o `null`). La actividad es la tarea vinculada pendiente con menor `dueAt`, desempate por ID; incluye vencidas y excluye completadas, igual que el perfil. Solo se consulta una por lead dentro del alcance autorizado del tablero. El botón abre el detalle existente de tareas, que vuelve a validar acceso en el backend. Las fechas se presentan en Buenos Aires. No hay migración ni envío automático de mensajes.
 
 El tablero abre en el mes actual de Buenos Aires y permite elegir un mes anterior. Solo muestra leads en gestión (`ACTIVE`) y sus etapas vigentes. La captación nueva se ubica por su alta en el CRM. La cartera migrada se ubica por la fecha original válida del Excel. Los migrados sin esa fecha se consultan desde Leads.
 
-Etapas: Nuevo, Contactado, En seguimiento, Propuesta enviada y Cerrado. Se permite saltar etapas. Entrar en Cerrado representa una venta ganada, con la fecha del movimiento y la atribución de responsable/origen de ese instante. El actor administrativo que ejecuta el movimiento no reemplaza al responsable comercial.
+Etapas: Nuevo, Contactado, Cotizado, Venta y No califica. Se permite saltar etapas. Entrar en Venta representa una venta ganada, con la fecha del movimiento y la atribución de responsable/origen de ese instante. El actor administrativo que ejecuta el movimiento no reemplaza al responsable comercial.
 
-Solo ADMIN puede salir de Cerrado, con motivo obligatorio. Reabrir conserva el evento anterior y anula la venta vigente desde la reapertura. Un cierre posterior puede contar con su nueva fecha. En cada corte se toma **un único último movimiento por lead**, ordenado por instante y versión. Solo si ese movimiento es Cerrado existe venta vigente: las correcciones y nuevos cierres nunca duplican el lead en una población.
+Solo ADMIN puede salir de Venta, con motivo obligatorio. No califica conserva los datos, tareas e historial del lead; su responsable o ADMIN pueden moverlo a otra etapa sin motivo obligatorio. Al recuperar un lead desde No califica, el backend registra automáticamente el motivo «Recuperación de lead desde No califica» si no se indicó otro, conservando la restricción SQL existente para `CLOSED`. No elimina el contacto ni lo convierte en venta por descartarlo. Reabrir conserva el evento anterior y anula la venta vigente desde la reapertura. Un cierre posterior puede contar con su nueva fecha. En cada corte se toma **un único último movimiento por lead**, ordenado por instante y versión. Solo si ese movimiento es Venta existe venta vigente: las correcciones y nuevos cierres nunca duplican el lead en una población.
 
 Las mutaciones comparten el bloqueo transaccional de reparto/reasignación y verifican la versión. El `updateMany` también valida ID, versión y alcance. VENDEDOR ve y mueve solo leads que tiene asignados; ADMIN ve toda la cartera. No se acepta fecha efectiva desde el navegador. El tablero se consulta paginado en el servidor (50 tarjetas por página); los contadores de columnas indican explícitamente las tarjetas de la página, sin importes ni prioridades ilustrativas.
 

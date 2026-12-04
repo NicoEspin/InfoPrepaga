@@ -117,11 +117,18 @@ export class PipelineService {
         );
       if (lead.commercialStage === dto.stage)
         throw new BadRequestException('El lead ya está en esa etapa');
-      if (lead.commercialStage === 'CLOSED') {
+      if (lead.commercialStage === 'PROPOSAL') {
         assertAdmin(actor);
         if (!dto.reason?.trim())
           throw new BadRequestException('Indicá el motivo de la corrección');
       }
+      // The existing database requires a reason when leaving the retained CLOSED
+      // code. Keep that constraint and audit recovery without a data migration.
+      const reason =
+        dto.reason?.trim() ||
+        (lead.commercialStage === 'CLOSED'
+          ? 'Recuperación de lead desde No califica'
+          : undefined);
       const effectiveAt = new Date(); // after acquiring the shared ownership/assignment lock
       const result = await tx.lead.updateMany({
         where: { AND: [{ id, version: dto.version }, leadScope(actor)] },
@@ -138,7 +145,7 @@ export class PipelineService {
           responsibleId: lead.assignedToId,
           sourceId: lead.sourceId,
           actorId: actor.id,
-          reason: dto.reason?.trim(),
+          reason,
           leadVersion: dto.version + 1,
         },
       });
@@ -155,7 +162,7 @@ export class PipelineService {
             responsibleId: lead.assignedToId,
             sourceId: lead.sourceId,
             effectiveAt: effectiveAt.toISOString(),
-            reason: dto.reason?.trim() ?? null,
+            reason: reason ?? null,
           },
         },
       });

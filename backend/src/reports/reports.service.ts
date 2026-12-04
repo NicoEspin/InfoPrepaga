@@ -255,13 +255,13 @@ export class ReportsService {
           CASE WHEN a."createdAt" < ${range.end} AND a."createdAt" <= ${now} THEN a.owner
             WHEN a."leadId" IS NULL AND l."assignedToId" IS NOT NULL THEN '__UNKNOWN__' ELSE NULL END AS "responsibleId",
           CASE WHEN l."commercialStartedAt" >= ${range.end} OR l."commercialStartedAt" > ${now} THEN 'UNKNOWN'
-               ELSE COALESCE(m."to"::text,'NEW') END AS stage, COALESCE(m."to"='CLOSED',false) AS won
+               ELSE COALESCE(m."to"::text,'NEW') END AS stage, COALESCE(m."to"='PROPOSAL',false) AS won
         FROM leads l LEFT JOIN first_assignment a ON a."leadId"=l.id
         LEFT JOIN at_cut m ON m."leadId"=l.id
         WHERE ${enteredScope} AND ${sourceFilterA}
         UNION ALL
-        SELECT 'B', m."sourceId", m."responsibleId", 'CLOSED', true FROM at_cut m
-        WHERE m."to"='CLOSED' AND m."effectiveAt" >= ${range.start} AND ${sourceFilterB} AND ${ownerFilterB}
+        SELECT 'B', m."sourceId", m."responsibleId", 'PROPOSAL', true FROM at_cut m
+        WHERE m."to"='PROPOSAL' AND m."effectiveAt" >= ${range.start} AND ${sourceFilterB} AND ${ownerFilterB}
       ) SELECT population, "sourceId", "responsibleId", stage, won, count(*) AS count
         FROM population GROUP BY population, "sourceId", "responsibleId", stage, won
     `);

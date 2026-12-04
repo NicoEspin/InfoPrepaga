@@ -110,7 +110,8 @@ export class PipelineController {
   })
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Mover etapa con versión; salir de Cerrado exige ADMIN y motivo',
+    summary:
+      'Mover etapa con versión; salir de Venta (PROPOSAL) exige ADMIN y motivo',
   })
   move(
     @Param('id', ParseUUIDPipe) id: string,

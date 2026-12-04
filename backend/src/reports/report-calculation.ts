@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { buenosAiresMidnight } from '../common/buenos-aires-calendar';
-export const calculationVersion = 2;
+export const calculationVersion = 3;
 export const stages = [
   'NEW',
   'CONTACTED',
@@ -13,9 +13,9 @@ export const stages = [
 export const stageNames: Record<string, string> = {
   NEW: 'Nuevo',
   CONTACTED: 'Contactado',
-  FOLLOW_UP: 'En seguimiento',
-  PROPOSAL: 'Propuesta enviada',
-  CLOSED: 'Cerrado',
+  FOLLOW_UP: 'Cotizado',
+  PROPOSAL: 'Venta',
+  CLOSED: 'No califica',
   UNKNOWN: 'Sin historial de etapa',
 };
 export function period(from: string, to: string, now: Date) {
@@ -129,3 +129,15 @@ export type Snapshot = {
   byResponsible: { id: string | null; name: string; metrics: Metrics }[];
   warnings: string[];
 };
+
+// Saved reports retain the labels matching their original calculation.
+export function stageNamesForVersion(version: number): Record<string, string> {
+  return version >= 3
+    ? stageNames
+    : {
+        ...stageNames,
+        FOLLOW_UP: 'En seguimiento',
+        PROPOSAL: 'Propuesta enviada',
+        CLOSED: 'Cerrado',
+      };
+}

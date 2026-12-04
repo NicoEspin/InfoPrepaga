@@ -122,11 +122,11 @@
   --stage-background: var(--muted);
 }
 .pipeline-column[data-stage='proposal'] {
-  --stage-color: var(--destructive);
+  --stage-color: var(--primary);
   --stage-background: var(--muted);
 }
 .pipeline-column[data-stage='closed'] {
-  --stage-color: var(--primary);
+  --stage-color: var(--destructive);
   --stage-background: var(--muted);
 }
 .pipeline-column[data-drop-target='true'] {

@@ -1,9 +1,30 @@
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
-import { metrics, period, AggregateRow } from './report-calculation';
+import {
+  metrics,
+  period,
+  AggregateRow,
+  calculationVersion,
+  stageNamesForVersion,
+} from './report-calculation';
 import { ReportInputDto } from './reports.dto';
 
 describe('Commercial calculation v1', () => {
+  it('uses the renamed stages for new reports and preserves saved report labels', () => {
+    expect(calculationVersion).toBe(3);
+    expect(stageNamesForVersion(3)).toMatchObject({
+      FOLLOW_UP: 'Cotizado',
+      PROPOSAL: 'Venta',
+      CLOSED: 'No califica',
+    });
+    for (const version of [1, 2]) {
+      expect(stageNamesForVersion(version)).toMatchObject({
+        FOLLOW_UP: 'En seguimiento',
+        PROPOSAL: 'Propuesta enviada',
+        CLOSED: 'Cerrado',
+      });
+    }
+  });
   it('uses IANA offsets for historical summer dates as well as current Buenos Aires days', () => {
     const p = period(
       '2008-01-01',

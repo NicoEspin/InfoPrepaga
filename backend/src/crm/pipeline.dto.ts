@@ -37,7 +37,7 @@ export class MovePipelineDto {
   @Min(1)
   version!: number;
   @ApiPropertyOptional({
-    description: 'Obligatorio al corregir un cierre (solo ADMIN)',
+    description: 'Obligatorio al salir de Venta (PROPOSAL; solo ADMIN)',
   })
   @ValidateIf((_o, v: unknown) => v !== undefined)
   @IsString()

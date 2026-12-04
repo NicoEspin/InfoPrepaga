@@ -8,6 +8,7 @@ import {
   TableHead,
   TableCell
 } from '@/components/ui/table';
+import { stages } from '@/features/pipeline/api/types';
 import type { ImportRow } from '../api/types';
 const actionLabels = {
   PRESERVE: 'Conservar',
@@ -27,17 +28,7 @@ export function ImportComparison({
     field === 'status'
       ? (statuses.find((status) => status.id === value)?.name ?? value ?? 'Sin dato')
       : field === 'stage'
-        ? ((
-            {
-              NEW: 'Nuevo',
-              CONTACTED: 'Contactado',
-              FOLLOW_UP: 'Seguimiento',
-              PROPOSAL: 'Propuesta',
-              CLOSED: 'Cerrado'
-            } as Record<string, string>
-          )[value ?? ''] ??
-          value ??
-          'Sin dato')
+        ? ((stages as Record<string, string>)[value ?? ''] ?? value ?? 'Sin dato')
         : (value ?? 'Sin dato');
   if (!row.comparisons.length)
     return (

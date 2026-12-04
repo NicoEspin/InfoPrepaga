@@ -36,6 +36,23 @@ describe('Local snapshot PDF', () => {
       'Datos sintéticos para revisión visual. Sin datos no significa cero inversión.',
     ],
   };
+  it('renders current stage names while keeping saved report labels unchanged', async () => {
+    const original = JSON.stringify(base);
+    const legacy = readable(pages(await reportPdf('legacy', base)).join(' '));
+    expect(legacy).toContain('Propuesta enviada');
+    expect(legacy).toContain('Cerrado');
+    expect(legacy).not.toContain('No califica');
+    const current = readable(
+      pages(
+        await reportPdf('current', { ...base, calculationVersion: 3 }),
+      ).join(' '),
+    );
+    expect(current).toContain('Cotizado');
+    expect(current).toContain('Venta');
+    expect(current).toContain('No califica');
+    expect(current).not.toContain('Propuesta enviada');
+    expect(JSON.stringify(base)).toBe(original);
+  });
   it('handles empty snapshots, Spanish names, long rows and multi-page tables', async () => {
     const empty = await reportPdf('synthetic-empty', base);
     expect(empty.subarray(0, 5).toString()).toBe('%PDF-');

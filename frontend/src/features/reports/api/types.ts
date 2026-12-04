@@ -58,8 +58,20 @@ export type ReportPage = {
 export const stageNames: Record<string, string> = {
   NEW: 'Nuevo',
   CONTACTED: 'Contactado',
-  FOLLOW_UP: 'En seguimiento',
-  PROPOSAL: 'Propuesta enviada',
-  CLOSED: 'Cerrado',
+  FOLLOW_UP: 'Cotizado',
+  PROPOSAL: 'Venta',
+  CLOSED: 'No califica',
   UNKNOWN: 'Sin historial de etapa'
 };
+
+// Saved reports retain the labels matching their original calculation.
+export function stageNamesForVersion(version: number): Record<string, string> {
+  return version >= 3
+    ? stageNames
+    : {
+        ...stageNames,
+        FOLLOW_UP: 'En seguimiento',
+        PROPOSAL: 'Propuesta enviada',
+        CLOSED: 'Cerrado'
+      };
+}

@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card';
-import { stageNames, type Snapshot } from '../api/types';
+import { stageNamesForVersion, type Snapshot } from '../api/types';
 export const money = (v: string | null) =>
   v === null
     ? 'No informada'
@@ -43,6 +43,7 @@ export function ReportDetail({
   actions: ReactNode;
   notice?: string;
 }) {
+  const stageNames = stageNamesForVersion(s.calculationVersion);
   const m = s.summary;
   const indicators = [
     { label: 'Leads ingresados', value: m.entered, description: 'Ingresaron durante el período.' },

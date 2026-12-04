@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { join } from 'node:path';
-import { Snapshot, stageNames } from './report-calculation';
+import { Snapshot, stageNamesForVersion } from './report-calculation';
 
 const money = (v: string | null) =>
   v === null
@@ -14,6 +14,7 @@ const date = (v: string) =>
     timeZone: 'America/Argentina/Buenos_Aires',
   }).format(new Date(v));
 export function reportPdf(id: string, s: Snapshot): Promise<Buffer> {
+  const stageNames = stageNamesForVersion(s.calculationVersion);
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: 'A4',

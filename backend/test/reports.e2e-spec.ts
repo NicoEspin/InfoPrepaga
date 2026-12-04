@@ -89,7 +89,9 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
         sourceId: origin,
         responsibleId: owner,
         actorId: adminId,
-        reason: previous?.to === 'CLOSED' ? 'Corrección sintética' : null,
+        reason: ['PROPOSAL', 'CLOSED'].includes(previous?.to ?? '')
+          ? 'Corrección sintética'
+          : null,
         leadVersion: (previous?.leadVersion ?? 1) + 1,
       },
     });
@@ -167,9 +169,9 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
     source2 = origins[1].id;
     // A: first and last instant of BA May, assigned after cutoff, unknown stage/origin, unassigned, cross attribution.
     const a = await lead('2026-05-01T03:00:00Z');
-    await event(a, 'CLOSED', '2026-05-10T12:00:00Z');
+    await event(a, 'PROPOSAL', '2026-05-10T12:00:00Z');
     const b = await lead('2026-06-01T02:59:59.999Z');
-    await event(b, 'CLOSED', '2026-06-01T03:00:00Z');
+    await event(b, 'PROPOSAL', '2026-06-01T03:00:00Z');
     await lead(
       '2026-05-15T12:00:00Z',
       sellerId,
@@ -179,21 +181,21 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
     );
     await lead('2026-05-15T12:00:00Z', null, null, '2026-07-01T00:00:00Z');
     const cross = await lead('2026-05-16T12:00:00Z');
-    await event(cross, 'CLOSED', '2026-05-20T12:00:00Z', otherId, source2);
+    await event(cross, 'PROPOSAL', '2026-05-20T12:00:00Z', otherId, source2);
     // Reopened after cutoff: valid May closure. Reopened before cutoff and closed June: no May sale.
     const reopenedAfter = await lead('2026-05-17T12:00:00Z');
-    await event(reopenedAfter, 'CLOSED', '2026-05-21T12:00:00Z');
+    await event(reopenedAfter, 'PROPOSAL', '2026-05-21T12:00:00Z');
     await event(reopenedAfter, 'FOLLOW_UP', '2026-06-05T12:00:00Z');
     const reopenedBefore = await lead('2026-05-18T12:00:00Z');
-    await event(reopenedBefore, 'CLOSED', '2026-05-21T12:00:00Z');
-    await event(reopenedBefore, 'NEW', '2026-05-22T12:00:00Z');
-    await event(reopenedBefore, 'CLOSED', '2026-06-03T12:00:00Z');
+    await event(reopenedBefore, 'PROPOSAL', '2026-05-21T12:00:00Z');
+    await event(reopenedBefore, 'CLOSED', '2026-05-22T12:00:00Z'); // No califica is not a sale at the May cutoff.
+    await event(reopenedBefore, 'PROPOSAL', '2026-06-03T12:00:00Z');
     const twice = await lead('2026-05-19T12:00:00Z');
-    await event(twice, 'CLOSED', '2026-05-20T12:00:00Z');
+    await event(twice, 'PROPOSAL', '2026-05-20T12:00:00Z');
     await event(twice, 'NEW', '2026-05-21T12:00:00Z');
-    await event(twice, 'CLOSED', '2026-05-22T12:00:00Z');
+    await event(twice, 'PROPOSAL', '2026-05-22T12:00:00Z');
     oldLead = await lead('2026-04-30T12:00:00Z');
-    await event(oldLead, 'CLOSED', '2026-05-05T12:00:00Z');
+    await event(oldLead, 'PROPOSAL', '2026-05-05T12:00:00Z');
     await lead('2026-06-01T03:00:00Z'); // excluded
     await db.user.update({ where: { id: otherId }, data: { isActive: false } });
     await db.leadSource.update({
@@ -253,6 +255,8 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
       investmentPartial: true,
     });
     expect(s.summary.stages.UNKNOWN).toBe(1);
+    expect(s.summary.stages.CLOSED).toBe(1);
+    expect(s.summary.stages.PROPOSAL).toBe(4);
     expect(
       s.warnings.some((w) =>
         w.includes('1 ingresados tienen origen histórico desconocido'),
@@ -499,12 +503,12 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
     await api()
       .patch(`/crm/pipeline/${leadId}`)
       .set(auth(other))
-      .send({ version: 1, stage: 'CLOSED' })
+      .send({ version: 1, stage: 'PROPOSAL' })
       .expect(404);
     await expect(
       app.get<PipelineService>(PipelineService).move(
         leadId,
-        { version: 1, stage: 'CLOSED' },
+        { version: 1, stage: 'PROPOSAL' },
         {
           id: otherId,
           email: 'other@example.com',
@@ -514,7 +518,7 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
       ),
     ).rejects.toThrow();
     const results = await Promise.all(
-      ['CLOSED', 'PROPOSAL'].map((stage) =>
+      ['PROPOSAL', 'FOLLOW_UP'].map((stage) =>
         api()
           .patch(`/crm/pipeline/${leadId}`)
           .set(auth(seller))
@@ -523,11 +527,11 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
     );
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     const current = await db.lead.findUniqueOrThrow({ where: { id: leadId } });
-    if (current.commercialStage !== 'CLOSED')
+    if (current.commercialStage !== 'PROPOSAL')
       await api()
         .patch(`/crm/pipeline/${leadId}`)
         .set(auth(admin))
-        .send({ version: current.version, stage: 'CLOSED' })
+        .send({ version: current.version, stage: 'PROPOSAL' })
         .expect(200);
     const closed = await db.lead.findUniqueOrThrow({ where: { id: leadId } });
     await api()
@@ -552,7 +556,7 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
     expect(
       (
         await db.commercialMovement.findFirstOrThrow({
-          where: { leadId, to: 'CLOSED' },
+          where: { leadId, to: 'PROPOSAL' },
         })
       ).responsibleId,
     ).toBe(sellerId);
@@ -628,7 +632,7 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
         autoAssignmentEligible: false,
       },
     });
-    await event(migrated, 'CLOSED', '2026-05-20T15:00:00Z');
+    await event(migrated, 'PROPOSAL', '2026-05-20T15:00:00Z');
     const after = (
       await api()
         .post('/crm/reports/preview')
@@ -636,7 +640,7 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
         .send(input())
         .expect(201)
     ).body as Snapshot;
-    expect(after.calculationVersion).toBe(2);
+    expect(after.calculationVersion).toBe(3);
     expect(after.summary.entered).toBe(before.summary.entered);
     expect(after.summary.cohortClosures).toBe(before.summary.cohortClosures);
     expect(after.summary.periodClosures).toBe(
@@ -753,6 +757,42 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
     });
     const januaryBoard = await list(seller, { month: january });
     expect(januaryBoard.items.map(({ id }) => id)).toEqual([januaryStart.id]);
+  });
+
+  it('keeps discarded lead data and allows only its responsible seller to recover it', async () => {
+    const id = await lead(new Date().toISOString());
+    const before = await db.lead.findUniqueOrThrow({ where: { id } });
+    await api()
+      .patch(`/crm/pipeline/${id}`)
+      .set(auth(seller))
+      .send({ version: before.version, stage: 'CLOSED' })
+      .expect(200);
+    const discarded = await db.lead.findUniqueOrThrow({ where: { id } });
+    expect(discarded).toMatchObject({
+      name: before.name,
+      email: before.email,
+      sourceId: before.sourceId,
+      assignedToId: before.assignedToId,
+      commercialStage: 'CLOSED',
+    });
+    await api()
+      .patch(`/crm/pipeline/${id}`)
+      .set(auth(other))
+      .send({ version: discarded.version, stage: 'CONTACTED' })
+      .expect(404);
+    await api()
+      .patch(`/crm/pipeline/${id}`)
+      .set(auth(seller))
+      .send({ version: discarded.version, stage: 'CONTACTED' })
+      .expect(200);
+    expect(await db.commercialMovement.count({ where: { leadId: id } })).toBe(
+      2,
+    );
+    expect(
+      await db.leadActivity.count({
+        where: { leadId: id, kind: 'commercial-stage' },
+      }),
+    ).toBe(2);
   });
 
   it.each(['', '2026-1', '2026-00', '2026-13', '2026-01-01', '9999-12'])(

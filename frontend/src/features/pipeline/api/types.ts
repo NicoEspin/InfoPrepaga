@@ -1,9 +1,10 @@
+// Keep the persisted API codes: only their business names change.
 export const stages = {
   NEW: 'Nuevo',
   CONTACTED: 'Contactado',
-  FOLLOW_UP: 'En seguimiento',
-  PROPOSAL: 'Propuesta enviada',
-  CLOSED: 'Cerrado'
+  FOLLOW_UP: 'Cotizado',
+  PROPOSAL: 'Venta',
+  CLOSED: 'No califica'
 };
 export type Stage = keyof typeof stages;
 export type PipelineLead = {
