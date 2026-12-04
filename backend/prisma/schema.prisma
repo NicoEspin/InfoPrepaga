@@ -8,6 +8,7 @@ datasource db {
 }
 
 model User {
+  resolvedLandingSubmissions LandingSubmission[]
   ycloudRetries YCloudInboundRetry[]
   id            String            @id @default(uuid())
   email         String            @unique
@@ -198,6 +199,15 @@ model Lead {
 
 // One consultation per authenticated landing and stable submission ID.
 // The contact's historical source remains on Lead; every new inquiry has its own.
+enum LandingReviewStatus {
+  LEGACY
+  AUTO_CREATED
+  PENDING
+  CREATED
+  MERGED
+  DISCARDED
+}
+
 model LandingSubmission {
   id String @id @default(uuid())
   landing String @db.VarChar(32)
@@ -210,13 +220,21 @@ model LandingSubmission {
   receivedAt DateTime @default(now()) @db.Timestamptz(3)
   payload Json
   needsReview Boolean @default(false)
-  leadId String
-  lead Lead @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  leadId String?
+  lead Lead? @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  phoneKey String?
+  reviewStatus LandingReviewStatus @default(LEGACY)
+  version Int @default(1)
+  resolvedAt DateTime? @db.Timestamptz(3)
+  resolvedById String?
+  resolvedBy User? @relation(fields: [resolvedById], references: [id], onDelete: SetNull)
   sourceId String
   source LeadSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
 
   @@unique([landing, submissionId])
   @@index([leadId, receivedAt])
+  @@index([reviewStatus, receivedAt, id])
+  @@index([phoneKey])
   @@index([sourceId, receivedAt])
   @@map("landing_submissions")
 }

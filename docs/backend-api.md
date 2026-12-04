@@ -150,3 +150,7 @@ El relay público Next.js conserva la ruta `/webhooks/ycloud` y los bytes de fir
 Los ingresos se procesan después del HTTP en PostgreSQL y comparten el bloqueo de reparto. No cambian reportes, fechas ni atribución inicial de contactos vinculados. No hay automatización de respuestas ni integración con Avalian.
 
 La excepción `YCLOUD_ALLOW_NON_AD_TEST_MESSAGES` es configuración privada del despliegue, apagada por defecto; requiere `YCLOUD_TEST_SENDERS` válido. No hay toggle público ni argumento de webhook para habilitarla. `isTestMessage` se guarda en inbox, detalle ADMIN y actividad; no reemplaza referral. El worker vuelve a autorizar cada intento y descarta pendientes orgánicos al deshabilitar la excepción, conservando confirmados e idempotencia. El Compose principal fuerza política productiva; el override local explícito habilita pruebas con base aislada.
+
+## Revisión de teléfonos duplicados
+
+Las rutas de coincidencias y pendientes, los permisos por vendedor y el nuevo `reviewToken` del alta manual se describen en [Revisión de teléfonos duplicados](duplicate-review.md). Las landing conservan su contrato público mínimo e idempotente.

@@ -1,4 +1,9 @@
 'use client';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { checkPhoneDuplicates } from '@/features/duplicate-review/api/service';
+import type { DuplicatePage } from '@/features/duplicate-review/api/types';
+import { DuplicateMatches } from '@/features/duplicate-review/components/duplicate-matches';
 import {
   Dialog,
   DialogContent,
@@ -9,7 +14,7 @@ import {
 import { FieldGroup } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { LoadingButton } from '@/components/ui/loading-button';
-import { type Catalogs, type Lead, crmRequest, useRefreshCrm } from '../api';
+import { type Catalogs, type Lead, CrmError, crmRequest, useRefreshCrm } from '../api';
 import { Feedback, SelectField, TextField, useAction } from './shared';
 
 export function LeadForm({
@@ -25,6 +30,37 @@ export function LeadForm({
 }) {
   const action = useAction();
   const refresh = useRefreshCrm();
+  type Values = {
+    name: string;
+    phone: string;
+    email: string;
+    company: string;
+    observations: string;
+    sourceId?: string;
+  };
+  const [review, setReview] = useState<{ values: Values; matches: DuplicatePage } | null>(null);
+  const comparisonHeading = useRef<HTMLHeadingElement>(null);
+  const formElement = useRef<HTMLFormElement>(null);
+  const reviewing = Boolean(review);
+  useEffect(() => {
+    if (reviewing) comparisonHeading.current?.focus();
+  }, [reviewing]);
+  async function save(values: Values, reviewToken?: string) {
+    try {
+      await crmRequest(lead ? `leads/${lead.id}` : 'leads', {
+        method: lead ? 'PATCH' : 'POST',
+        body: JSON.stringify({ ...values, ...(lead ? { version: lead.version } : { reviewToken }) })
+      });
+    } catch (error) {
+      if (!lead && error instanceof CrmError && error.status === 409) {
+        const matches = await checkPhoneDuplicates(values.phone);
+        setReview({ values, matches });
+      }
+      throw error;
+    }
+    await refresh();
+    onClose();
+  }
   return (
     <Dialog
       open
@@ -41,7 +77,86 @@ export function LeadForm({
               : 'Se asignará por rotación entre vendedores habilitados.'}
           </DialogDescription>
         </DialogHeader>
+        {review && (
+          <div className='grid gap-4' aria-busy={action.pending}>
+            <h2 ref={comparisonHeading} tabIndex={-1} className='font-semibold'>
+              Revisar teléfono duplicado
+            </h2>
+            <Alert>
+              <AlertTitle>Este teléfono ya está registrado</AlertTitle>
+              <AlertDescription>
+                Compará las coincidencias antes de crear otro lead.
+              </AlertDescription>
+            </Alert>
+            <dl className='grid gap-2 text-sm'>
+              <div>
+                <dt className='text-muted-foreground'>Nuevo lead</dt>
+                <dd>{review.values.name}</dd>
+              </div>
+              <div>
+                <dt className='text-muted-foreground'>Teléfono</dt>
+                <dd>{review.values.phone}</dd>
+              </div>
+              <div>
+                <dt className='text-muted-foreground'>Correo</dt>
+                <dd className='break-words'>{review.values.email || 'Sin correo'}</dd>
+              </div>
+              <div>
+                <dt className='text-muted-foreground'>Origen</dt>
+                <dd>
+                  {catalogs.sources.find((source) => source.id === review.values.sourceId)?.name}
+                </dd>
+              </div>
+            </dl>
+            <DuplicateMatches
+              data={review.matches}
+              busy={action.pending}
+              onPage={(page) => {
+                void action.run(
+                  async () =>
+                    setReview({
+                      ...review,
+                      matches: await checkPhoneDuplicates(review.values.phone, page)
+                    }),
+                  ''
+                );
+              }}
+            />
+            <Feedback error={action.error} />
+            <div className='flex flex-wrap gap-2'>
+              <LoadingButton
+                loading={action.pending}
+                loadingLabel='Creando lead…'
+                onClick={() => {
+                  void action.run(
+                    () => save(review.values, review.matches.reviewToken),
+                    'Lead creado.'
+                  );
+                }}
+              >
+                Crear igualmente
+              </LoadingButton>
+              <Button
+                variant='outline'
+                disabled={action.pending}
+                onClick={() => {
+                  setReview(null);
+                  requestAnimationFrame(() =>
+                    formElement.current?.querySelector<HTMLInputElement>('input')?.focus()
+                  );
+                }}
+              >
+                Volver al formulario
+              </Button>
+              <Button variant='outline' disabled={action.pending} onClick={onClose}>
+                Cancelar
+              </Button>
+            </div>
+          </div>
+        )}
         <form
+          ref={formElement}
+          hidden={reviewing}
           aria-busy={action.pending}
           onSubmit={(event) => {
             event.preventDefault();
@@ -57,13 +172,15 @@ export function LeadForm({
               };
               if (!values.email.trim() && !values.phone.trim())
                 throw new Error('Ingresá teléfono o correo.');
-              await crmRequest(lead ? `leads/${lead.id}` : 'leads', {
-                method: lead ? 'PATCH' : 'POST',
-                body: JSON.stringify({ ...values, ...(lead && { version: lead.version }) })
-              });
-              await refresh();
-              onClose();
-            });
+              if (!lead) {
+                const matches = await checkPhoneDuplicates(values.phone);
+                if (matches.total) {
+                  setReview({ values, matches });
+                  return;
+                }
+                await save(values, matches.reviewToken);
+              } else await save(values);
+            }, '');
           }}
         >
           <fieldset disabled={action.pending} className='min-w-0'>

@@ -20,7 +20,7 @@ url.searchParams.set('schema', schema);
 const env = {
   ...process.env, DATABASE_URL: url.href, NODE_ENV: 'test', PORT: '3341',
   JWT_ACCESS_SECRET: randomBytes(32).toString('hex'), CORS_ORIGIN: 'http://localhost:3340',
-  YCLOUD_ENABLED: 'false', CRM_DATA_CONTROLLER_ID: 'synthetic-controller',
+  YCLOUD_ENABLED: 'false', YCLOUD_WABA_ID: '', YCLOUD_BUSINESS_PHONE_NUMBER: '', CRM_DATA_CONTROLLER_ID: 'synthetic-controller',
 };
 const tokens = { infoprepaga: randomBytes(32).toString('hex'), 'coberturas-medicas': randomBytes(32).toString('hex') };
 for (const [landing, prefix] of [['infoprepaga', 'INFOPREPAGA'], ['coberturas-medicas', 'COBERTURAS_MEDICAS']]) {
@@ -91,7 +91,7 @@ try {
   cpSync(path.join(root, 'backend/prisma/schema.prisma'), path.join(previous, 'schema.prisma'));
   mkdirSync(path.join(previous, 'migrations'));
   cpSync(path.join(root, 'backend/prisma/migrations'), path.join(previous, 'migrations'), {
-    recursive: true, filter: (file) => !file.includes('20261126120000_landing_submissions'),
+    recursive: true, filter: (file) => !file.includes('20261126120000_landing_submissions') && !file.includes('20261204120000_landing_duplicate_review'),
   });
   migrate(path.join(previous, 'schema.prisma'));
   db = new PrismaClient({ datasources: { db: { url: url.href } } });
@@ -144,7 +144,14 @@ try {
       const input = { ...payload(form), ...(landing === 'coberturas-medicas' && { email: 'consulta@example.test' }) };
       assert.deepEqual(await (await send(landing, input, 201)).json(), { ok: true });
       await send(landing, input, 200);
-      const entry = await db.landingSubmission.findUniqueOrThrow({ where: { landing_submissionId: { landing, submissionId: input.submissionId } } });
+      let entry = await db.landingSubmission.findUniqueOrThrow({ where: { landing_submissionId: { landing, submissionId: input.submissionId } } });
+      assert.equal(entry.reviewStatus, 'PENDING');
+      assert.equal(entry.leadId, null);
+      const review = await (await protectedGet(`duplicate-reviews/${entry.id}`, adminCookie)).json();
+      assert(review.matches.items.some((lead) => lead.id === legacy.id));
+      await check(`${web}/api/crm/duplicate-reviews/${entry.id}/resolve`, 201,
+        json({ action: 'MERGE', leadId: legacy.id, version: entry.version, reviewToken: review.matches.reviewToken }, { Cookie: adminCookie, Origin: web }));
+      entry = await db.landingSubmission.findUniqueOrThrow({ where: { id: entry.id } });
       assert.equal(entry.sourceId, source.id);
       assert.equal(entry.leadId, legacy.id);
       assert.equal(entry.consent, true);
@@ -157,7 +164,7 @@ try {
   assert.equal((await db.lead.findUniqueOrThrow({ where: { id: legacy.id } })).sourceId, ip.id);
   assert.equal(await db.lead.count(), 1);
   assert.equal(await db.leadActivity.count({ where: { kind: 'landing-inquiry' } }), 4);
-  groups.push('four forms; source filtering; new inquiries link without rewriting history');
+  groups.push('four forms; explicit human merge; source filtering; history preserved');
   const first = submissions[0];
   await send('infoprepaga', { ...first.input, name: 'Otro nombre' }, 409);
   await send('infoprepaga', { ...first.input, phone: '011 15 2345-6789', name: '  María  José Prueba Sintética  ', submissionId: first.input.submissionId.toUpperCase() }, 200);
@@ -226,15 +233,19 @@ try {
   await check(`${web}/api/crm/leads`, 403, json({ name: 'Manual', phone: '+5491123456792', sourceId: ip.id }, { Origin: web, Cookie: sellerCookie }));
   await check(`${web}/api/crm/leads`, 201, json({ name: 'Manual sintético', phone: '+5491123456793', sourceId: cm.id }, { Origin: web, Cookie: adminCookie }));
   groups.push('concurrent idempotency; pending drain; normal assignment; manual creation; seller ownership');
-  // Conflicting contact identities: never merge or overwrite either existing record.
+  // Phone alone determines review; a shared email never adds a candidate.
   const conflicting = await db.lead.create({ data: { name: 'Otra ficha sintética', email: 'separate@example.test', emailKey: 'separate@example.test', sourceId: cm.id } });
   const conflictInput = { ...payload(), email: 'separate@example.test' };
   await send('infoprepaga', conflictInput, 201);
   const review = await db.landingSubmission.findUniqueOrThrow({ where: { landing_submissionId: { landing: 'infoprepaga', submissionId: conflictInput.submissionId } } });
   assert(review.needsReview);
-  assert(![legacy.id, conflicting.id].includes(review.leadId));
+  assert.equal(review.leadId, null);
+  const phoneReview = await (await protectedGet(`duplicate-reviews/${review.id}`, adminCookie)).json();
+  assert.equal(phoneReview.matches.total, 1);
+  assert.equal(phoneReview.matches.items[0].id, legacy.id);
+  assert(!phoneReview.matches.items.some((lead) => lead.id === conflicting.id));
   assert.equal((await db.lead.findUniqueOrThrow({ where: { id: legacy.id } })).name, legacy.name);
-  groups.push('phone/email ambiguity preserved for administrative review');
+  groups.push('phone-only duplicates stay pending without creating or merging leads');
   // A failure after lead insertion rolls back inquiry, lead, timeline and round-robin.
   await db.$executeRawUnsafe(`CREATE FUNCTION fail_landing_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; END $$`);
   await db.$executeRawUnsafe(`CREATE TRIGGER fail_landing_test BEFORE INSERT ON landing_submissions FOR EACH ROW EXECUTE FUNCTION fail_landing_test()`);
@@ -247,6 +258,12 @@ try {
   await db.$executeRawUnsafe('DROP TRIGGER fail_landing_test ON landing_submissions');
   await send('infoprepaga', failedInput, 201);
   groups.push('atomic rollback and recovery with the same submission ID');
+  if (process.env.CRM_RUN_DUPLICATE_UI === 'true') {
+    execFileSync(process.execPath, [path.join(root, 'scripts/verify-duplicate-review-ui.cjs')], {
+      env: { ...process.env, CRM_UI_TEST_DATABASE_URL: url.href }, stdio: 'inherit', timeout: 180000,
+    });
+    groups.push('desktop/mobile browser duplicate review and resolution');
+  }
   // Exhaust only the dedicated handler; health/login retain their own throttling buckets.
   let limited = false;
   for (let attempt = 0; attempt < 65; attempt++) {

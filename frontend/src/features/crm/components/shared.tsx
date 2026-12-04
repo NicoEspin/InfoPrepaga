@@ -270,7 +270,7 @@ export function useAction() {
       try {
         await action();
         setMessage(success);
-        toast.success(success);
+        if (success) toast.success(success);
       } catch (cause) {
         setError(cause instanceof Error ? cause : new Error('No se pudo guardar'));
       } finally {

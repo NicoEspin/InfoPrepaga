@@ -1,5 +1,7 @@
 # Conectar los formularios de InfoPrepaga al CRM
 
+> Actualización 04/12/2026: aplicar también la migración `20261204120000_landing_duplicate_review` antes del backend nuevo. El flujo vigente está en [Revisión de duplicados](duplicate-review.md).
+
 Entrega para revisión, 26/11/2026. Esta guía es independiente. No se modificó la landing ni se enviaron formularios reales. El CRM registra la consulta antes de ofrecer WhatsApp. La integración queda **deshabilitada por defecto** hasta completar identidad legal, hosting, avisos y acceso.
 
 ## Recorrido y URLs
@@ -144,11 +146,11 @@ NestJS usa el throttler existente: 60 peticiones/minuto por IP observada y handl
 
 `CrmService.write` toma el bloqueo comercial PostgreSQL existente. El recibo tiene unicidad persistente `(landing, submissionId)`. Consulta, alta/vínculo, reparto, evidencia y evento de historial se confirman en una misma transacción. Mismo UUID y snapshot normalizado → 200; cualquier cambio semántico → 409. Dos solicitudes simultáneas producen un solo efecto; una caída antes del commit revierte todo y después del commit permite recuperar el resultado. No existe notificación externa automática en este alta; un futuro efecto externo deberá usar outbox/idempotencia, nunca un envío dentro del reintento.
 
-Una consulta nueva con UUID nuevo no es un reintento. Coincidencia única por teléfono **o email** normalizado → vincular conservando nombre, origen, estado y responsable de la ficha. Los nuevos datos de contacto quedan en el recibo y el historial para atender esa solicitud; no sobrescriben contactos automáticamente. Ficha histórica: permanece en su cartera y no se reactiva ni reasigna silenciosamente; revisar el filtro de cartera correspondiente. Sin coincidencia → alta compartida de sistema, estado Nuevo y reparto predeterminado. Sin receptor habilitado → pendiente solo visible a ADMIN, repartido por antigüedad cuando haya candidatos; reintento no consume otro turno.
+Una consulta nueva con UUID nuevo no es un reintento. Desde la revisión de duplicados del 04/12/2026, sólo se compara el teléfono normalizado. Sin coincidencias se crea y asigna normalmente; con una o más coincidencias se guarda una consulta pendiente sin lead ni turno de reparto. Ver [revisión de duplicados](duplicate-review.md).
 
-Teléfono y email en fichas distintas o varias coincidencias: no fusionar; crear una ficha de consulta separada por el alta común y marcar `needsReview` en recibo/historial. ADMIN revisa con datos autorizados, sin fusión automática ni exposición pública de los candidatos. El historial y el filtro por origen incluyen la nueva procedencia; la columna origen de la ficha conserva el histórico. Los reportes comerciales existentes siguen midiendo leads/ventas por sus reglas previas, **no cuentan cada recibo como un nuevo lead**. El filtro de listado por origen ahora incluye consultas vinculadas además del origen de ficha; no debe sumarse entre fuentes como si fueran conjuntos disjuntos.
+Los pendientes se resuelven en Leads: crear otro lead, sumar la consulta al historial de una ficha elegida o descartar. Sumar conserva los datos y responsable existentes. ADMIN ve todos los casos; un vendedor sólo puede resolver si todas las coincidencias pertenecen a su cartera. El origen histórico de ficha se conserva; el historial y filtro por origen incluyen las consultas vinculadas. Los pendientes no cuentan como leads en reportes.
 
-Alta manual: conserva su comportamiento de crear fichas sin esta deduplicación. Excel mantiene sus reglas de apariciones/fingerprints, revisión y cartera histórica; YCloud su inbox de mensajes y revisión de contactos ambiguos/históricos. No se cambian sus diferencias legítimas. Todos usan claves y bloqueo comercial compatibles. No existe coincidencia autorizada entre responsables distintos: el bloqueo de habilitación ocurre antes de consultar la cartera.
+El alta manual sigue siendo exclusiva de ADMIN y requiere revisar/confirmar las coincidencias por teléfono antes de crear igualmente. Excel mantiene sus reglas de apariciones/fingerprints, revisión y cartera histórica; YCloud conserva su inbox y revisión. La habilitación por responsable legal sigue ocurriendo antes de consultar la cartera.
 
 ## Privacidad: propuestas para revisión, no publicadas
 

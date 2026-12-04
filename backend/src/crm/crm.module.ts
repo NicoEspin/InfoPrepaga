@@ -1,4 +1,6 @@
 import { PipelineController } from './pipeline.controller';
+import { DuplicateReviewController } from './duplicate-review.controller';
+import { DuplicateReviewService } from './duplicate-review.service';
 import { PipelineService } from './pipeline.service';
 import { UsersModule } from '../users/users.module';
 import { Module } from '@nestjs/common';
@@ -18,6 +20,7 @@ import { ImportMappingService } from './import-mapping.service';
   exports: [CrmService],
   imports: [PrismaModule, UsersModule],
   controllers: [
+    DuplicateReviewController,
     PipelineController,
     CrmController,
     AttachmentsController,
@@ -25,6 +28,7 @@ import { ImportMappingService } from './import-mapping.service';
     ImportMappingController,
   ],
   providers: [
+    DuplicateReviewService,
     LeadDeletionService,
     PipelineService,
     CrmService,

@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { CrmService } from '../../crm/crm.service';
 import { contactKeys } from '../../crm/contact-keys';
+import { recordLandingInquiry } from '../../crm/landing-activity';
 import { LandingLeadDto } from './landing.dto';
 
 export const landingCatalog = {
@@ -133,27 +134,16 @@ export class LandingService {
       while (await this.crm.backfillContactKeysInTransaction(tx)) {
         /* bounded transaction */
       }
-      const matches = await tx.lead.findMany({
-        where: {
-          OR: [
-            { phoneKey: keys.phoneKey },
-            ...(keys.emailKey ? [{ emailKey: keys.emailKey }] : []),
-          ],
-        },
-        take: 2,
-      });
-      const needsReview = matches.length > 1;
-      // Ambiguous identities are never merged. A separate inquiry is assigned normally
-      // and flagged in its timeline for administrative review.
-      const lead =
-        matches.length === 1
-          ? matches[0]
-          : await this.crm.createSystemLeadInTransaction(tx, {
-              name: dto.name,
-              phone: keys.phoneKey!,
-              email: keys.emailKey ?? undefined,
-              sourceId: source.id,
-            });
+      const needsReview =
+        (await tx.lead.count({ where: { phoneKey: keys.phoneKey } })) > 0;
+      const lead = needsReview
+        ? null
+        : await this.crm.createSystemLeadInTransaction(tx, {
+            name: dto.name,
+            phone: keys.phoneKey!,
+            email: keys.emailKey ?? undefined,
+            sourceId: source.id,
+          });
       const receipt = await tx.landingSubmission.create({
         data: {
           landing,
@@ -165,34 +155,13 @@ export class LandingService {
           consent: true,
           payload,
           needsReview,
-          leadId: lead.id,
+          leadId: lead?.id,
+          phoneKey: keys.phoneKey,
+          reviewStatus: needsReview ? 'PENDING' : 'AUTO_CREATED',
           sourceId: source.id,
         },
       });
-      await tx.leadActivity.create({
-        data: {
-          leadId: lead.id,
-          kind: 'landing-inquiry',
-          detail: {
-            submissionId: receipt.id,
-            sourceId: source.id,
-            source: source.code,
-            formId: dto.formId,
-            receivedAt: receipt.receivedAt.toISOString(),
-            contactName: dto.name,
-            contactPhone: keys.phoneKey,
-            contactEmail: keys.emailKey,
-            consent: true,
-            privacyVersion: dto.privacyVersion,
-            needsReview,
-            employment: dto.employment,
-            age: dto.age ?? null,
-            group: dto.group ?? null,
-            plan: dto.plan ?? null,
-            budget: dto.budget ?? null,
-          },
-        },
-      });
+      if (lead) await recordLandingInquiry(tx, receipt, lead.id, null);
       return { replay: false };
     });
   }

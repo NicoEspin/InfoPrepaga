@@ -16,6 +16,8 @@ import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { leadScope, taskScope } from './access';
 import { leadStatuses } from './catalogs';
 import { contactKeys } from './contact-keys';
+import { ManualLeadDto } from './duplicate-review.dto';
+import { backfillPhoneKeys, duplicateSnapshot } from './phone-duplicates';
 import { PeriodicJobLog } from '../common/periodic-job-log';
 import {
   AssignmentDto,
@@ -533,9 +535,24 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
       return { count: dto.targets.length };
     });
   }
-  async createLead(dto: CreateLeadDto, actor: AuthenticatedUser) {
+  async createLead(dto: ManualLeadDto, actor: AuthenticatedUser) {
     assertAdmin(actor);
-    return this.write((tx) => this.createLeadInTransaction(tx, dto, actor));
+    return this.write(async (tx) => {
+      await backfillPhoneKeys(tx);
+      const { reviewToken, ...values } = dto;
+      const current = await duplicateSnapshot(tx, values.phone);
+      if (current.matches.length && current.reviewToken !== reviewToken)
+        throw new ConflictException(
+          'El teléfono tiene coincidencias nuevas o pendientes de revisar. Revisalas antes de crear el lead.',
+        );
+      const lead = await this.createLeadInTransaction(tx, values, actor);
+      // Audit every manual review without revealing foreign duplicate existence
+      // to the seller who may receive the newly created lead through rotation.
+      await this.activity(tx, lead.id, actor.id, 'creation-reviewed', {
+        confirmed: true,
+      });
+      return lead;
+    });
   }
   async createLeadInTransaction(
     tx: Tx,
@@ -561,6 +578,23 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
   async createSystemLeadInTransaction(tx: Tx, dto: CreateLeadDto) {
     return this.insertLead(tx, dto, null);
   }
+  // Only used after server-side authorization of a pending landing review.
+  async createReviewedLeadInTransaction(
+    tx: Tx,
+    dto: CreateLeadDto,
+    actor: AuthenticatedUser,
+  ) {
+    if (actor.roles.includes('ADMIN'))
+      return this.insertLead(tx, dto, actor.id);
+    if (!actor.roles.includes('VENDEDOR')) throw new NotFoundException();
+    const { matches } = await duplicateSnapshot(tx, dto.phone);
+    if (
+      !matches.length ||
+      matches.some((lead) => lead.assignedToId !== actor.id)
+    )
+      throw new NotFoundException('Consulta fuera de tu acceso');
+    return this.insertLead(tx, dto, actor.id, undefined, actor.id);
+  }
   async backfillContactKeysInTransaction(tx: Tx) {
     const leads = await tx.lead.findMany({
       where: { contactKeysVersion: 0 },
@@ -580,10 +614,13 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
     dto: CreateLeadDto,
     actorId: string | null,
     imported?: Parameters<CrmService['createLeadInTransaction']>[3],
+    reviewedAssignedToId?: string,
   ) {
     await this.activeSource(tx, dto.sourceId);
     if (imported?.assignedToId)
       await this.manualResponsible(tx, imported.assignedToId);
+    if (reviewedAssignedToId)
+      await this.manualResponsible(tx, reviewedAssignedToId);
     if (!dto.email?.trim() && !dto.phone?.trim())
       throw new BadRequestException('Ingresá teléfono o correo');
     // Older pending leads receive the preceding turns, including across batches.
@@ -599,6 +636,7 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
       portfolioClass === 'ACTIVE' &&
       (imported?.mode !== 'HISTORICAL' || imported.allowDistribution === true);
     const assignedToId =
+      reviewedAssignedToId ??
       imported?.assignedToId ??
       (eligible && !hasPending ? await this.nextSeller(tx) : null);
     const lead = await tx.lead.create({
@@ -630,7 +668,7 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
     if (assignedToId)
       await this.activity(tx, lead.id, null, 'assigned', {
         assignedToId,
-        automatic: !imported?.assignedToId,
+        automatic: !imported?.assignedToId && !reviewedAssignedToId,
         leadVersion: lead.version,
       });
     return lead;

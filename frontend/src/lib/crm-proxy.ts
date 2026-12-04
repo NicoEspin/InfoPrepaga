@@ -4,6 +4,8 @@ import { backendFetch } from '@/lib/backend';
 const uuid = '[0-9a-fA-F-]{36}';
 const routes: Record<string, RegExp[]> = {
   GET: [
+    /^duplicate-reviews$/,
+    new RegExp(`^duplicate-reviews/${uuid}$`),
     /^integrations\/ycloud\/events(?:\/[A-Za-z0-9_-]{1,160})?$/,
     /^session$/,
     /^pipeline$/,
@@ -25,6 +27,8 @@ const routes: Record<string, RegExp[]> = {
     new RegExp(`^tasks/${uuid}(?:/notes)?$`)
   ],
   POST: [
+    /^phone-duplicates$/,
+    new RegExp(`^duplicate-reviews/${uuid}/resolve$`),
     /^integrations\/ycloud\/events\/[A-Za-z0-9_-]{1,160}\/retry$/,
     /^reports(?:\/preview)?$/,
     /^lead-imports$/,

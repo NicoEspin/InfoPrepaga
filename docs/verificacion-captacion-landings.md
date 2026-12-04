@@ -1,5 +1,7 @@
 # Captación de landings: decisiones y evidencia
 
+> Evidencia histórica de la implementación del 26/11/2026. La política de coincidencias fue reemplazada el 04/12/2026 por [Revisión de teléfonos duplicados](duplicate-review.md): pendientes por teléfono y decisión humana. Los resultados anteriores describen aquella versión.
+
 Entrega local del 26/11/2026, lista para revisión de código. No se desplegó, no se publicaron textos legales y no se hicieron POST a los sitios públicos. Guías autónomas: [InfoPrepaga](integracion-landing-infoprepaga.md) y [Coberturas Médicas](integracion-landing-coberturas-medicas.md), con contrato, integración, insumos legales y checklist propios.
 
 ## Rutas y comportamiento final

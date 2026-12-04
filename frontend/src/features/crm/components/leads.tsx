@@ -35,6 +35,7 @@ import { LeadForm } from './lead-form';
 import { LeadPhoneCell } from '@/features/leads/components/lead-phone-cell';
 import { PortfolioActions } from './portfolio-actions';
 import { CrmTable } from './crm-table';
+import { PendingReviews } from '@/features/duplicate-review/components/pending-reviews';
 
 const defaultFilters = {
   portfolioClass: 'ACTIVE',
@@ -141,6 +142,7 @@ export function CommercialLeads({ actor }: { actor: Identity }) {
             )
           }
         />
+        <PendingReviews key={user.id} actorId={user.id} />
         <fieldset className='bg-card min-w-0 space-y-3 rounded-lg border p-3 sm:p-4'>
           <legend className='sr-only'>Filtros de leads</legend>
           <div className='grid grid-cols-2 items-end gap-3 lg:grid-cols-3 xl:grid-cols-6'>

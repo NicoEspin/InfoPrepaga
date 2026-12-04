@@ -23,7 +23,6 @@ import { LeadDeletionService } from './lead-deletion.service';
 import {
   AssignmentDto,
   PortfolioBulkDto,
-  CreateLeadDto,
   CreateTaskDto,
   EditLeadDto,
   EditTaskDto,
@@ -39,6 +38,7 @@ import {
   VersionDto,
 } from './crm.dto';
 import { CrmResponse } from './crm.responses';
+import { ManualLeadDto } from './duplicate-review.dto';
 
 @ApiTags('crm')
 @ApiBearerAuth()
@@ -105,7 +105,7 @@ export class CrmController {
   @Roles('ADMIN')
   @CrmResponse('lead', false, 201)
   createLead(
-    @Body() dto: CreateLeadDto,
+    @Body() dto: ManualLeadDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.crm.createLead(dto, actor);

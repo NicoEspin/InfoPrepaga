@@ -58,6 +58,8 @@ const format = new Intl.DateTimeFormat('es-AR', {
 const titles: Record<string, string> = {
   registered: 'Lead creado',
   'landing-inquiry': 'Solicitud de cotización web',
+  'creation-reviewed': 'Revisión de alta confirmada',
+  'landing-review': 'Consulta web revisada',
   'ycloud-inbound': 'Ingreso por WhatsApp · YCloud',
   imported: 'Importación Excel',
   imported_history: 'Historia incorporada desde Excel',

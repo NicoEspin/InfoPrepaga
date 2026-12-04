@@ -1,5 +1,7 @@
 # Conectar los formularios de Coberturas Médicas al CRM
 
+> Actualización 04/12/2026: aplicar también la migración `20261204120000_landing_duplicate_review` antes del backend nuevo. El flujo vigente está en [Revisión de duplicados](duplicate-review.md).
+
 Guía independiente para quien mantiene el sitio, 26/11/2026. Entrega de código/documentación para revisión: no se modificó el sitio, no se publicaron avisos ni se enviaron formularios a producción. **Integración apagada por defecto** hasta aprobar responsable legal, accesos, hosting y tratamiento del destino anterior.
 
 ## Flujo y URLs
@@ -145,9 +147,9 @@ Ambas rutas comparten `CrmService.createSystemLeadInTransaction` y el reparto co
 
 Dentro de `CrmService.write`, el bloqueo comercial PostgreSQL serializa alta, asignación y control de idempotencia. La tabla `landing_submissions` garantiza unicidad `(landing, submissionId)` y registra `receivedAt` UTC del servidor, fuente, formulario, responsable, consentimiento, versión, contenido normalizado y hash. Todo se confirma con el lead/vínculo y actividad en una sola transacción. Mismo ID/contenido normalizado → 200 sin repetir asignación; mismo ID/datos distintos → 409. Tras commit con respuesta perdida, el mismo envío recupera confirmación; antes del commit, un fallo revierte todos los efectos. El alta CRM actual no envía notificaciones externas. Una futura notificación debe ser durable/idempotente para no duplicar avisos.
 
-Una consulta nueva con UUID nuevo de contacto existente preserva su propia fecha y origen. Una sola ficha coincide por teléfono **o email** normalizado: vincular, conservar origen histórico, nombre/contactos, estado y vendedor; los nuevos datos se guardan en recibo e historial visible al asesor autorizado. No se reactiva una cartera histórica silenciosamente: revisar el filtro de cartera. Dos fichas candidatas —incluido teléfono en una y email en otra— no se fusionan. Se crea una ficha de consulta separada por el alta normal y queda `needsReview` en recibo/historial para ADMIN; revisar sin divulgar candidatos ni automatizar fusiones.
+Desde el 04/12/2026, una consulta nueva con UUID nuevo se compara exclusivamente por teléfono normalizado. Una o más coincidencias dejan la consulta pendiente sin crear ni vincular automáticamente una ficha; el correo por sí solo no activa revisión. En Leads se puede crear otro lead, sumar al historial de una coincidencia elegida sin sobrescribirla o descartar. ADMIN resuelve todos los casos; un vendedor sólo aquellos cuyas coincidencias pertenecen íntegramente a su cartera. Ver [revisión de duplicados](duplicate-review.md).
 
-El origen de ficha sigue apareciendo en su columna; las nuevas consultas se ven en historial y se incluyen al filtrar la lista por origen. La suma de listas por fuentes puede solaparse. Los reportes comerciales conservan su definición por leads/ventas; no se suman recibos como nuevos leads. Alta manual conserva creación sin esta deduplicación; Excel conserva apariciones, fingerprints, revisión y reglas históricas; YCloud conserva su inbox y revisión. No se alteraron sus comportamientos legítimos. No hay cruce permitido entre entidades: el gate de configuración bloquea antes de buscar contactos. Ese gate no sustituye multi-tenancy.
+El origen de ficha se conserva; las consultas vinculadas se ven en historial y filtros por origen. Los reportes no cuentan pendientes como nuevos leads. El alta manual de ADMIN ahora verifica y solicita confirmación de teléfonos duplicados. Excel y YCloud mantienen sus reglas actuales. El gate de responsable legal sigue bloqueando antes de buscar contactos y no sustituye multi-tenancy.
 
 ## Privacidad y autorización: insumos sin publicar
 
