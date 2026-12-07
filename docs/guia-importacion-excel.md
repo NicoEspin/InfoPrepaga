@@ -70,7 +70,11 @@ El reparto global rota entre vendedores activos con recepción habilitada, respe
 
 La coincidencia se busca por teléfono normalizado o correo, **nunca solo por nombre**. Nombres diferentes para un mismo teléfono, correos/teléfonos incompatibles, varios contactos existentes posibles o responsables confirmados contradictorios para un alta nueva requieren revisión. El número de contactos únicos es una estimación por claves; un conflicto no confirma que dos personas sean la misma.
 
-Las actualizaciones conservan nombre, vendedor, estado, etapas, origen comercial, observaciones comerciales y seguimientos vigentes. Las observaciones históricas se guardan con su procedencia y aparecen en el historial, sin concatenarlas a la observación actual ni crear notas repetidas. En el detalle se indica qué información se agregará y qué datos comerciales se preservan.
+Las actualizaciones conservan nombre, vendedor, estado, etapas, origen comercial, observaciones comerciales y seguimientos vigentes. Cada fila incorporada con observaciones agrega una entrada en **Notas** del lead, identificada con archivo, hoja y fila. El autor es el administrador que confirma la carga; no se atribuye la nota al asesor histórico ni se inventa una fecha de gestión. También se conserva el texto en **Procedencias de importación** y en el historial. Las filas sin observaciones no crean notas. En el detalle previo se indica que se agregará una nota sin reemplazar la observación comercial actual.
+
+Reintentar un bloque, reanudar un parcial o subir la misma aparición nuevamente no duplica sus notas. Apariciones distintas pueden generar notas distintas, aunque correspondan al mismo contacto. Las observaciones de hasta 2.000 caracteres se conservan completas, además del encabezado de procedencia; el límite del formulario de notas manuales no cambia. La nota, su evento y la procedencia se guardan en la misma transacción: si falla cualquiera, se revierte el bloque completo.
+
+Este comportamiento requiere desplegar la versión actualizada del backend antes de confirmar la carga. No necesita migraciones de base y no crea notas retrospectivamente para apariciones ya importadas: reimportarlas mantiene la idempotencia.
 
 **Consolidar coincidencias compatibles** no fuerza conflictos ni crea duplicados nuevos. **Omitir todos los duplicados** puede excluir todas las apariciones repetidas; usá **Restablecer selección automática** o restaurá una fila para reconsiderarlas. Si el CRM cambió desde tu revisión, el sistema puede pedir **Confirmar revisión de duplicados** nuevamente.
 

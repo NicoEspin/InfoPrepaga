@@ -124,12 +124,19 @@ export function compareImportContact(
       action: 'PRESERVE',
       reason: 'La importación no mueve oportunidades',
     } as FieldComparison,
-    historical(
-      'observations',
-      'Observaciones',
-      current.observations ?? null,
-      row.observations || null,
-    ),
+    {
+      ...historical(
+        'observations',
+        'Observaciones',
+        current.observations ?? null,
+        row.observations || null,
+      ),
+      reason: row.observations
+        ? blocked
+          ? 'Resolver las excepciones antes de incorporar la observación como nota y procedencia'
+          : 'Agregar una nota con procedencia; conservar la observación comercial actual'
+        : 'Sin información entrante',
+    },
     historical(
       'date',
       'Fecha histórica',

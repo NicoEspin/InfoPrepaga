@@ -60,6 +60,8 @@ describe('Import field comparisons', () => {
       incoming: 'Historia',
       result: 'Comercial vigente',
       action: 'HISTORY',
+      reason:
+        'Agregar una nota con procedencia; conservar la observación comercial actual',
     });
     expect(fields.find((field) => field.field === 'status')).toMatchObject({
       current: 'PROSPECT',
@@ -80,6 +82,9 @@ describe('Import field comparisons', () => {
       result: null,
       action: 'REVIEW',
     });
+    expect(fields.find((field) => field.field === 'observations')?.reason).toBe(
+      'Resolver las excepciones antes de incorporar la observación como nota y procedencia',
+    );
     const plan = planLeadImport(
       [{ ...row, name: 'Otra identidad' }],
       ['Fede'],

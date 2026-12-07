@@ -1207,7 +1207,7 @@ export class LeadImportService implements OnModuleInit, OnModuleDestroy {
           throw new ConflictException(
             'La consolidación cambió; actualizá la revisión',
           );
-        await tx.leadImportAppearance.create({
+        const appearance = await tx.leadImportAppearance.create({
           data: {
             fingerprint: row.fingerprint,
             leadId,
@@ -1227,6 +1227,25 @@ export class LeadImportService implements OnModuleInit, OnModuleDestroy {
             },
           },
         });
+        if (row.observations.trim()) {
+          const text = `Observación importada de Excel: ${batch.fileName}\n${row.sheet}, fila ${row.rowNumber}\n\n${row.observations.trim()}`;
+          const note = await tx.leadNote.create({
+            data: { leadId, authorId: actor.id, text },
+          });
+          await tx.leadActivity.create({
+            data: {
+              leadId,
+              actorId: actor.id,
+              kind: 'note',
+              detail: {
+                noteId: note.id,
+                text,
+                importAppearanceId: appearance.id,
+                batchId: id,
+              },
+            },
+          });
+        }
         if (outcome !== 'CREATE')
           await tx.leadActivity.create({
             data: {

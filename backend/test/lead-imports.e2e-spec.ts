@@ -391,8 +391,264 @@ suite(
         }),
       ).toBe(1);
       expect(await db.leadNote.count({ where: { leadId: existing.id } })).toBe(
-        0,
+        1,
       );
+    });
+    it('imports observations as scoped notes for new and existing leads, preserving partial retries and replays', async () => {
+      const existing = await db.lead.create({
+        data: {
+          name: 'Contacto con historia sintética',
+          email: 'import-notes-existing@example.test',
+          emailKey: 'import-notes-existing@example.test',
+          sourceId,
+          assignedToId: sellerId,
+          observations: 'Observación comercial vigente',
+        },
+      });
+      const manual = await db.leadNote.create({
+        data: {
+          leadId: existing.id,
+          authorId: ownerId,
+          text: 'Nota manual vigente',
+        },
+      });
+      const book = new ExcelJS.Workbook();
+      const sheet = book.addWorksheet('Fede');
+      sheet.addRow([
+        'FECHA',
+        'NOMBRE',
+        'TEL',
+        'HORARIO',
+        'MAIL',
+        'SEGMENTO',
+        'ASESOR',
+        'OBSERVACION',
+      ]);
+      for (const [name, email, observations] of [
+        [existing.name, existing.email, 'Historia del contacto existente'],
+        [
+          'Contacto nuevo sintético',
+          'import-notes-new@example.test',
+          'Primera gestión declarada',
+        ],
+        [
+          'Contacto nuevo sintético',
+          'import-notes-new@example.test',
+          'x'.repeat(2000),
+        ],
+        ['Contacto sin observación', 'import-notes-empty@example.test', '   '],
+        ['Contacto pendiente', '', 'Historia todavía pendiente'],
+      ])
+        sheet.addRow([
+          '5/8',
+          name,
+          null,
+          null,
+          email,
+          null,
+          null,
+          observations,
+        ]);
+      const bytes = Buffer.from(await book.xlsx.writeBuffer());
+      const uploadHistory = async () => {
+        const response = await api()
+          .post('/crm/lead-imports')
+          .set(auth())
+          .field('mode', 'HISTORICAL')
+          .attach('file', bytes, 'synthetic-notes.xlsx')
+          .expect(201);
+        const id = (response.body as { id: string }).id;
+        await patch(id, { mappings: [{ sheet: 'Fede', sourceId }] });
+        return id;
+      };
+      const id = await uploadHistory();
+      let current = await preview(id);
+      expect(await db.leadNote.count({ where: { leadId: existing.id } })).toBe(
+        1,
+      );
+      await api()
+        .post(`/crm/lead-imports/${id}/confirm`)
+        .set(auth())
+        .send({ version: current.version })
+        .expect(201);
+      current = await preview(id);
+      expect(current.status).toBe('PARTIAL');
+      const newId = current.items.find(
+        (row) => row.email === 'import-notes-new@example.test',
+      )!.leadId!;
+      const emptyId = current.items.find(
+        (row) => row.email === 'import-notes-empty@example.test',
+      )!.leadId!;
+      const notes = await db.leadNote.findMany({
+        where: { leadId: { in: [existing.id, newId, emptyId] } },
+      });
+      expect(notes).toHaveLength(4);
+      expect(notes.find((note) => note.id === manual.id)?.text).toBe(
+        'Nota manual vigente',
+      );
+      expect(notes.filter((note) => note.leadId === newId)).toHaveLength(2);
+      expect(notes.some((note) => note.text.endsWith('x'.repeat(2000)))).toBe(
+        true,
+      );
+      expect(
+        notes
+          .filter((note) => note.id !== manual.id)
+          .every(
+            (note) =>
+              note.authorId === ownerId &&
+              note.text.includes('synthetic-notes.xlsx') &&
+              /Fede, fila [234]/.test(note.text),
+          ),
+      ).toBe(true);
+      expect(
+        await db.lead.findUniqueOrThrow({ where: { id: existing.id } }),
+      ).toMatchObject({
+        observations: 'Observación comercial vigente',
+        assignedToId: sellerId,
+      });
+      await api().get(`/crm/leads/${existing.id}/notes`).expect(401);
+      await api()
+        .get(`/crm/leads/${existing.id}/notes`)
+        .set(auth(vendor))
+        .expect(200)
+        .expect(({ body }) => {
+          expect((body as { total: number }).total).toBe(2);
+        });
+      await api()
+        .get(`/crm/leads/${emptyId}/notes`)
+        .set(auth(vendor))
+        .expect(404);
+      await api()
+        .post(`/crm/lead-imports/${id}/confirm`)
+        .set(auth())
+        .send({ version: current.version })
+        .expect(201);
+      const replayId = await uploadHistory();
+      const replay = await preview(replayId);
+      expect(replay.result.alreadyRegistered).toBe(4);
+      await api()
+        .post(`/crm/lead-imports/${replayId}/confirm`)
+        .set(auth())
+        .send({ version: replay.version })
+        .expect(201);
+      expect(
+        await db.leadNote.count({
+          where: { leadId: { in: [existing.id, newId, emptyId] } },
+        }),
+      ).toBe(4);
+      current = await preview(id);
+      const pending = current.items.find(
+        (row) => row.name === 'Contacto pendiente',
+      )!;
+      await api()
+        .patch(`/crm/lead-imports/${id}/rows/${pending.id}`)
+        .set(auth())
+        .send({
+          version: current.version,
+          email: 'import-notes-resumed@example.test',
+        })
+        .expect(200);
+      current = await preview(id);
+      await api()
+        .post(`/crm/lead-imports/${id}/confirm`)
+        .set(auth())
+        .send({ version: current.version })
+        .expect(201);
+      current = await preview(id);
+      expect(current.status).toBe('COMPLETE');
+      const resumedId = current.items.find(
+        (row) => row.name === 'Contacto pendiente',
+      )!.leadId!;
+      const resumedNotes = await db.leadNote.findMany({
+        where: { leadId: resumedId },
+      });
+      expect(resumedNotes).toHaveLength(1);
+      expect(resumedNotes[0].authorId).toBe(ownerId);
+      expect(resumedNotes[0].text).toContain('Historia todavía pendiente');
+    });
+    it('rolls back the whole import block when an imported note cannot be saved', async () => {
+      const book = new ExcelJS.Workbook();
+      const sheet = book.addWorksheet('Fede');
+      for (const [email, observation] of [
+        ['note-atomic-first@example.test', 'Historia válida sintética'],
+        ['note-atomic-second@example.test', 'import-note-rollback'],
+      ])
+        sheet.addRow([
+          '5/8',
+          `Contacto ${email}`,
+          null,
+          null,
+          email,
+          null,
+          null,
+          observation,
+        ]);
+      const response = await api()
+        .post('/crm/lead-imports')
+        .set(auth())
+        .attach(
+          'file',
+          Buffer.from(await book.xlsx.writeBuffer()),
+          'synthetic-atomic-notes.xlsx',
+        )
+        .expect(201);
+      const id = (response.body as { id: string }).id;
+      const current = await prepare(id);
+      await db.$executeRaw`ALTER TABLE lead_notes ADD CONSTRAINT import_note_failure CHECK (text NOT LIKE '%import-note-rollback%')`;
+      try {
+        await api()
+          .post(`/crm/lead-imports/${id}/confirm`)
+          .set(auth())
+          .send({ version: current.version })
+          .expect(500);
+        expect(
+          await db.leadImportAppearance.count({ where: { batchId: id } }),
+        ).toBe(0);
+        expect(
+          await db.leadImportRow.count({
+            where: { batchId: id, leadId: { not: null } },
+          }),
+        ).toBe(0);
+        expect(
+          await db.lead.count({
+            where: {
+              email: {
+                in: [
+                  'note-atomic-first@example.test',
+                  'note-atomic-second@example.test',
+                ],
+              },
+            },
+          }),
+        ).toBe(0);
+        expect(
+          await db.leadImportBatch.findUniqueOrThrow({ where: { id } }),
+        ).toMatchObject({
+          imported: 0,
+          version: current.version,
+        });
+      } finally {
+        await db.$executeRaw`ALTER TABLE lead_notes DROP CONSTRAINT import_note_failure`;
+      }
+      await api()
+        .post(`/crm/lead-imports/${id}/confirm`)
+        .set(auth())
+        .send({ version: current.version })
+        .expect(201);
+      const leadIds = (
+        await db.leadImportAppearance.findMany({
+          where: { batchId: id },
+          select: { leadId: true },
+        })
+      ).map((row) => row.leadId);
+      expect(
+        await db.leadNote.count({ where: { leadId: { in: leadIds } } }),
+      ).toBe(2);
+      expect(
+        await db.leadActivity.count({
+          where: { leadId: { in: leadIds }, kind: 'note' },
+        }),
+      ).toBe(2);
     });
     it('requires review for new matches and rejects acknowledgements based on an old preview', async () => {
       const id = await upload(['race@example.test']);
@@ -1193,7 +1449,10 @@ suite(
       expect(current.status).toBe('PARTIAL');
       expect(current.summary.imported).toBe(54);
       const imported = await db.lead.findMany({
-        where: { intakeMode: 'HISTORICAL' },
+        where: {
+          intakeMode: 'HISTORICAL',
+          email: { startsWith: 'migration-' },
+        },
       });
       expect(imported).toHaveLength(54);
       expect(
@@ -1283,9 +1542,14 @@ suite(
         .set(auth())
         .send({ version: repeated.version })
         .expect(201);
-      expect(await db.lead.count({ where: { intakeMode: 'HISTORICAL' } })).toBe(
-        55,
-      );
+      expect(
+        await db.lead.count({
+          where: {
+            intakeMode: 'HISTORICAL',
+            email: { startsWith: 'migration-' },
+          },
+        }),
+      ).toBe(55);
       expect(
         (await db.lead.findUniqueOrThrow({ where: { id: active.id } }))
           .assignedToId,
@@ -1421,6 +1685,12 @@ suite(
         ),
       ).toThrow();
       const id = await upload(['cleanup-only@example.test']);
+      const initial = await preview(id);
+      await api()
+        .patch(`/crm/lead-imports/${id}/rows/${initial.items[0].id}`)
+        .set(auth())
+        .send({ version: initial.version, observations: '' })
+        .expect(200);
       const current = await prepare(id);
       await api()
         .post(`/crm/lead-imports/${id}/confirm`)
