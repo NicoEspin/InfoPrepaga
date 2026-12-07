@@ -112,6 +112,17 @@ suite('Commercial API with real PostgreSQL and sessions', () => {
       }
     }
     sourceId = (await db.leadSource.findFirstOrThrow()).id;
+    const settings = await api()
+      .get('/crm/assignment-settings')
+      .set(auth(admin))
+      .expect(200);
+    expect(settings.body).toEqual({ ignoreWorkload: false });
+    // These legacy scenarios specifically verify rotation, not load balancing.
+    await api()
+      .patch('/crm/assignment-settings')
+      .set(auth(admin))
+      .send({ ignoreWorkload: true })
+      .expect(200);
   }, 90_000);
 
   afterAll(async () => {
@@ -1105,5 +1116,262 @@ suite('Commercial API with real PostgreSQL and sessions', () => {
       (await db.user.findUniqueOrThrow({ where: { id: adminId } }))
         .receivesLeads,
     ).toBe(false);
+  });
+  it('persists modes, excludes sold/disqualified portfolios and serializes strict turns', async () => {
+    await crm.onModuleDestroy();
+    const snapshot = await db.user.findMany({
+      select: { id: true, receivesLeads: true },
+    });
+    const role = await db.role.findUniqueOrThrow({
+      where: { name: 'VENDEDOR' },
+    });
+    const participants = await Promise.all(
+      ['a', 'b', 'c'].map((name) =>
+        db.user.create({
+          data: {
+            email: `allocation-${name}@example.test`,
+            password: bcrypt.hashSync(password, 4),
+            createdAt: new Date(
+              `2026-01-0${name === 'a' ? 1 : name === 'b' ? 2 : 3}T00:00:00Z`,
+            ),
+            roles: { create: { roleId: role.id } },
+          },
+        }),
+      ),
+    );
+    const [a, b, c] = participants;
+    const setMode = (ignoreWorkload: boolean) =>
+      api()
+        .patch('/crm/assignment-settings')
+        .set(auth(admin))
+        .send({ ignoreWorkload })
+        .expect(200);
+    const create = async () =>
+      (
+        await api()
+          .post('/crm/leads')
+          .set(auth(admin))
+          .send({
+            name: 'Reparto sintético',
+            email: `${randomUUID()}@example.test`,
+            sourceId,
+          })
+          .expect(201)
+      ).body as Lead;
+    try {
+      // Finish pre-existing pending work before measuring this isolated pool.
+      await db.user.updateMany({ data: { receivesLeads: false } });
+      await db.user.update({
+        where: { id: adminId },
+        data: { receivesLeads: true },
+      });
+      await crm.distributePending();
+      await db.user.update({
+        where: { id: adminId },
+        data: { receivesLeads: false },
+      });
+      await db.user.updateMany({
+        where: { id: { in: [a.id, b.id] } },
+        data: { receivesLeads: true },
+      });
+      await db.assignmentState.update({
+        where: { id: 1 },
+        data: { lastUserId: null, lastUserCreated: null },
+      });
+      await db.lead.createMany({
+        data: Array.from({ length: 100 }, () => ({
+          name: 'Cartera sintética',
+          sourceId,
+          assignedToId: a.id,
+        })),
+      });
+      await setMode(true);
+      const first = await create();
+      expect(first.assignedToId).toBe(a.id);
+      // Reconstructing the service must not reset the durable cursor.
+      const restarted = new CrmService(
+        app.get(AccountsService),
+        app.get(PrismaService),
+      );
+      await restarted.distributePending();
+      const next = await create();
+      expect(next.assignedToId).toBe(b.id);
+      const concurrent = await Promise.all(Array.from({ length: 8 }, create));
+      // Request/transaction start timestamps do not define lock acquisition order.
+      expect(
+        concurrent.filter((lead) => lead.assignedToId === a.id),
+      ).toHaveLength(4);
+      expect(
+        concurrent.filter((lead) => lead.assignedToId === b.id),
+      ).toHaveLength(4);
+      expect(
+        await db.leadActivity.count({
+          where: {
+            kind: 'assigned',
+            leadId: { in: concurrent.map((lead) => lead.id) },
+          },
+        }),
+      ).toBe(8);
+      // Manual assignments do not advance the cursor.
+      await api()
+        .patch(`/crm/leads/${first.id}/assignment`)
+        .set(auth(admin))
+        .send({ assignedToId: b.id, version: first.version })
+        .expect(200);
+      expect((await create()).assignedToId).toBe(a.id);
+      await db.user.update({
+        where: { id: c.id },
+        data: { receivesLeads: true },
+      });
+      const three = [];
+      for (let i = 0; i < 6; i++) three.push((await create()).assignedToId);
+      expect(three).toEqual([b.id, c.id, a.id, b.id, c.id, a.id]);
+      // An aborted allocation must not consume a turn.
+      await expect(
+        crm.write(async (tx) => {
+          await crm.createSystemLeadInTransaction(tx, {
+            name: 'Abortado',
+            sourceId,
+            email: 'rollback@example.test',
+          });
+          throw new Error('synthetic rollback');
+        }),
+      ).rejects.toThrow('synthetic rollback');
+      expect((await create()).assignedToId).toBe(b.id);
+      await db.user.updateMany({
+        where: { id: { in: [a.id, b.id, c.id] } },
+        data: { receivesLeads: false },
+      });
+      const pending = [];
+      for (let i = 0; i < 4; i++) pending.push(await create());
+      expect(pending.every((lead) => lead.assignedToId === null)).toBe(true);
+      await db.user.updateMany({
+        where: { id: { in: [a.id, b.id] } },
+        data: { receivesLeads: true },
+      });
+      await restarted.distributePending();
+      const distributed = await db.lead.findMany({
+        where: { id: { in: pending.map((lead) => lead.id) } },
+      });
+      expect(
+        pending.map(
+          (lead) => distributed.find((row) => row.id === lead.id)?.assignedToId,
+        ),
+      ).toEqual([a.id, b.id, a.id, b.id]);
+      await setMode(false);
+      expect((await create()).assignedToId).toBe(b.id);
+      // A's large portfolio stops counting in Venta or No califica.
+      await db.lead.updateMany({
+        where: { assignedToId: a.id },
+        data: { commercialStage: 'PROPOSAL' },
+      });
+      const disqualified = await db.lead.create({
+        data: {
+          name: 'No califica sintético',
+          sourceId,
+          assignedToId: a.id,
+          commercialStage: 'CLOSED',
+        },
+      });
+      await db.lead.createMany({
+        data: ['HISTORICAL', 'UNCLASSIFIED'].map((portfolioClass) => ({
+          name: 'Fuera de gestión',
+          sourceId,
+          assignedToId: a.id,
+          portfolioClass: portfolioClass as 'HISTORICAL' | 'UNCLASSIFIED',
+        })),
+      });
+      expect((await create()).assignedToId).toBe(a.id);
+      // Reopening restores load; changing lead status alone does not remove it.
+      await db.lead.updateMany({
+        where: { assignedToId: a.id, commercialStage: 'PROPOSAL' },
+        data: { commercialStage: 'CONTACTED', status: 'ALREADY_CONTRACTED' },
+      });
+      await db.lead.update({
+        where: { id: disqualified.id },
+        data: { commercialStage: 'NEW' },
+      });
+      expect((await create()).assignedToId).toBe(b.id);
+      await db.lead.updateMany({
+        where: { assignedToId: { in: [a.id, b.id] } },
+        data: { commercialStage: 'CLOSED' },
+      });
+      const balanced = [];
+      for (let i = 0; i < 4; i++) balanced.push((await create()).assignedToId);
+      expect(balanced).toEqual([a.id, b.id, a.id, b.id]);
+      const beforeAudit = await db.assignmentSettingsAudit.count();
+      await setMode(false);
+      expect(await db.assignmentSettingsAudit.count()).toBe(beforeAudit);
+      await setMode(true);
+      expect(
+        await db.assignmentSettingsAudit.findFirst({
+          orderBy: { createdAt: 'desc' },
+        }),
+      ).toMatchObject({
+        actorId: adminId,
+        previousValue: false,
+        newValue: true,
+      });
+      const login = await api()
+        .post('/auth/login')
+        .send({ email: a.email, password })
+        .expect(200);
+      const token = (login.body as { accessToken: string }).accessToken;
+      await api().get('/crm/assignment-settings').set(auth(token)).expect(403);
+      await api()
+        .patch('/crm/assignment-settings')
+        .set(auth(token))
+        .send({ ignoreWorkload: false })
+        .expect(403);
+      await api().get('/crm/assignment-settings').expect(401);
+      await api()
+        .patch('/crm/assignment-settings')
+        .set(auth(admin))
+        .send({ ignoreWorkload: 'true' })
+        .expect(400);
+      await api()
+        .patch('/crm/assignment-settings')
+        .set(auth(admin))
+        .send({ ignoreWorkload: null })
+        .expect(400);
+      await api()
+        .patch('/crm/assignment-settings')
+        .set(auth(admin))
+        .send({})
+        .expect(400);
+      await expect(
+        crm.assignmentSettings({
+          id: a.id,
+          email: a.email,
+          roles: ['VENDEDOR'],
+          permissions: [],
+        }),
+      ).rejects.toThrow('Administrative access required');
+      await expect(
+        crm.updateAssignmentSettings(
+          { ignoreWorkload: false },
+          { id: a.id, email: a.email, roles: ['VENDEDOR'], permissions: [] },
+        ),
+      ).rejects.toThrow('Administrative access required');
+      expect(
+        (
+          await api()
+            .get('/crm/assignment-settings')
+            .set(auth(admin))
+            .expect(200)
+        ).body,
+      ).toEqual({ ignoreWorkload: true });
+    } finally {
+      await db.user.updateMany({
+        where: { id: { in: participants.map((user) => user.id) } },
+        data: { receivesLeads: false },
+      });
+      for (const user of snapshot)
+        await db.user.update({
+          where: { id: user.id },
+          data: { receivesLeads: user.receivesLeads },
+        });
+      await setMode(true);
+    }
   });
 });

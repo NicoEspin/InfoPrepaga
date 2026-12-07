@@ -8,6 +8,16 @@ El CRUD privado de archivos del perfil comercial se documenta en [Archivos del l
 
 La importación administrativa de Excel, revisión de duplicados y carga reanudable se documenta en [Importar leads desde Excel](lead-imports.md).
 
+## Modos de reparto
+
+`ignoreWorkload=false` es el valor inicial: asigna a la cuenta habilitada con menos leads de `portfolioClass=ACTIVE`, excluyendo `commercialStage=PROPOSAL` (Venta) y `CLOSED` (No califica). El estado de contacto no modifica ese cálculo. Salir de esas etapas vuelve a incluir el lead si su cartera sigue activa. Los empates se resuelven mediante la rotación persistida.
+
+`ignoreWorkload=true` entrega un lead a cada participante en orden estable (`createdAt`, `id`), sin consultar su carga. Con participantes estables, cada vuelta entrega exactamente uno por cuenta; una vuelta incompleta puede diferir en uno. El cursor global avanza solo con asignaciones automáticas exitosas, sobrevive reinicios y se conserva al alternar modos. Pausar cuentas las excluye; incorporar o reactivar cuentas las incluye en el recorrido desde el cursor, sin compensar turnos anteriores. Las asignaciones manuales no consumen turnos.
+
+Ambos modos usan el bloqueo comercial transaccional existente y cubren ingresos, importaciones autorizadas y pendientes elegibles por antigüedad. Sin participantes, los leads quedan pendientes. Cambiar de modo no mueve carteras asignadas ni dispara un reparto adicional; el proceso habitual continúa con la configuración vigente. Las modificaciones efectivas se auditan en `assignment_settings_audit` con actor, valores anterior/nuevo y fecha; repetir el mismo valor no genera eventos adicionales.
+
+La migración aditiva `20261207120000_assignment_modes` agrega la configuración con valor `false` y la auditoría, preservando el cursor y los datos previos. El despliegue autorizado debe aplicar la migración antes del nuevo backend y luego publicar el frontend. El modo inicial cambia de la rotación anterior a menor carga. Para volver a la rotación, activar el interruptor. Un rollback de código conserva las columnas y auditoría; no eliminar datos ni revertir migraciones aplicadas. El límite de reversión de esta entrega es el selector, los endpoints de configuración y la selección por carga; no afecta permisos ni asignaciones anteriores.
+
 ## Operaciones
 
 | NestJS | Entrada / respuesta | Acceso |
@@ -15,6 +25,8 @@ La importación administrativa de Excel, revisión de duplicados y carga reanuda
 | `GET /crm/catalogs` | `{statuses:[{id,name}], sources:[...]}`; incluye orígenes inactivos para historial | Ambos roles |
 | `POST /crm/sources` | `{name}` → origen de tipo Base | ADMIN |
 | `PATCH /crm/sources/:id` | `{isActive}`; solo bases configurables | ADMIN |
+| `GET /crm/assignment-settings` | `{ignoreWorkload:boolean}`; configuración global persistida | ADMIN |
+| `PATCH /crm/assignment-settings` | `{ignoreWorkload:boolean}` → configuración confirmada; booleano obligatorio | ADMIN |
 | `GET /crm/users` | Identidad mínima, roles, `isActive`, `receivesLeads`; nunca contraseña/tokens | ADMIN |
 | `PATCH /crm/users/:id` | `{isActive?,receivesLeads?}`; recepción de administradores y vendedores; acceso y recepción se modifican por separado | ADMIN |
 | `GET /crm/leads` | Página de leads con origen y responsable | Según asignación |

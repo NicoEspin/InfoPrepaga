@@ -22,6 +22,7 @@ import { CrmService } from './crm.service';
 import { LeadDeletionService } from './lead-deletion.service';
 import {
   AssignmentDto,
+  AssignmentSettingsDto,
   PortfolioBulkDto,
   CreateTaskDto,
   EditLeadDto,
@@ -49,6 +50,23 @@ export class CrmController {
     private readonly crm: CrmService,
     private readonly deletion: LeadDeletionService,
   ) {}
+
+  @Get('assignment-settings')
+  @Roles('ADMIN')
+  @CrmResponse('assignmentSettings')
+  assignmentSettings(@CurrentUser() actor: AuthenticatedUser) {
+    return this.crm.assignmentSettings(actor);
+  }
+
+  @Patch('assignment-settings')
+  @Roles('ADMIN')
+  @CrmResponse('assignmentSettings')
+  updateAssignmentSettings(
+    @Body() dto: AssignmentSettingsDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.crm.updateAssignmentSettings(dto, actor);
+  }
 
   @Get('catalogs')
   @CrmResponse('catalogs')

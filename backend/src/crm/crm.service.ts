@@ -21,6 +21,7 @@ import { backfillPhoneKeys, duplicateSnapshot } from './phone-duplicates';
 import { PeriodicJobLog } from '../common/periodic-job-log';
 import {
   AssignmentDto,
+  AssignmentSettingsDto,
   CreateLeadDto,
   CreateTaskDto,
   EditLeadDto,
@@ -169,19 +170,74 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
     const state = await tx.assignmentState.findUniqueOrThrow({
       where: { id: 1 },
     });
+    // Count in the allocation transaction, including earlier writes in a batch.
+    // Pipeline codes are retained: PROPOSAL = Venta, CLOSED = No califica.
+    let pool = candidates;
+    if (!state.ignoreWorkload) {
+      const counts = await tx.lead.groupBy({
+        by: ['assignedToId'],
+        where: {
+          assignedToId: { in: candidates.map((user) => user.id) },
+          portfolioClass: 'ACTIVE',
+          commercialStage: { notIn: ['PROPOSAL', 'CLOSED'] },
+        },
+        _count: { _all: true },
+      });
+      const loads = new Map(
+        counts.map((row) => [row.assignedToId, row._count._all]),
+      );
+      const minimum = Math.min(
+        ...candidates.map((user) => loads.get(user.id) ?? 0),
+      );
+      pool = candidates.filter((user) => (loads.get(user.id) ?? 0) === minimum);
+    }
     const next =
-      candidates.find(
+      pool.find(
         (user) =>
           !state.lastUserCreated ||
           user.createdAt > state.lastUserCreated ||
           (user.createdAt.getTime() === state.lastUserCreated.getTime() &&
             user.id > (state.lastUserId ?? '')),
-      ) ?? candidates[0];
+      ) ?? pool[0];
     await tx.assignmentState.update({
       where: { id: 1 },
       data: { lastUserId: next.id, lastUserCreated: next.createdAt },
     });
     return next.id;
+  }
+
+  async assignmentSettings(actor: AuthenticatedUser) {
+    assertAdmin(actor);
+    return this.prisma.assignmentState.findUniqueOrThrow({
+      where: { id: 1 },
+      select: { ignoreWorkload: true },
+    });
+  }
+
+  async updateAssignmentSettings(
+    dto: AssignmentSettingsDto,
+    actor: AuthenticatedUser,
+  ) {
+    assertAdmin(actor);
+    return this.write(async (tx) => {
+      const state = await tx.assignmentState.findUniqueOrThrow({
+        where: { id: 1 },
+      });
+      if (state.ignoreWorkload !== dto.ignoreWorkload) {
+        await tx.assignmentState.update({
+          where: { id: 1 },
+          data: { ignoreWorkload: dto.ignoreWorkload },
+        });
+        await tx.assignmentSettingsAudit.create({
+          data: {
+            actorId: actor.id,
+            previousValue: state.ignoreWorkload,
+            newValue: dto.ignoreWorkload,
+          },
+        });
+      }
+      return { ignoreWorkload: dto.ignoreWorkload };
+    });
   }
   private async drain(tx: Tx) {
     const pending = await tx.lead.findMany({

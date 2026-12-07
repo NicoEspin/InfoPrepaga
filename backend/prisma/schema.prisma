@@ -39,6 +39,7 @@ model User {
   commercialReports CommercialReport[]
   accountActions AccountAudit[] @relation("AccountActor")
   accountEvents AccountAudit[] @relation("AccountTarget")
+  assignmentSettingsChanges AssignmentSettingsAudit[]
 
   @@map("users")
 }
@@ -420,10 +421,23 @@ model TaskNote {
 
 model AssignmentState {
   id              Int       @id
+  ignoreWorkload  Boolean   @default(false)
   lastUserId      String?
   lastUserCreated DateTime?
 
   @@map("assignment_state")
+}
+
+model AssignmentSettingsAudit {
+  id             String   @id @default(uuid())
+  actorId        String
+  actor          User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  previousValue  Boolean
+  newValue       Boolean
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@map("assignment_settings_audit")
 }
 
 model LeadAttachment {

@@ -67,6 +67,7 @@ const task = object({
   owner: identity,
 });
 const schemas = {
+  assignmentSettings: object({ ignoreWorkload: bool }),
   appearances: object({
     items: array(
       object({

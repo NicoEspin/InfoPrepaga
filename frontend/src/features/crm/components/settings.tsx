@@ -10,6 +10,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   type Catalogs,
+  type AssignmentSettings,
   type Identity,
   type Seller,
   crmRequest,
@@ -26,6 +27,7 @@ export function CommercialSettings({ actor }: { actor: Identity }) {
   const admin = user.roles.includes('ADMIN');
   const users = useCrmQuery<Seller[]>(user.id, 'users', admin);
   const catalogs = useCrmQuery<Catalogs>(user.id, 'catalogs', admin);
+  const allocation = useCrmQuery<AssignmentSettings>(user.id, 'assignment-settings', admin);
   const action = useAction();
   const refresh = useRefreshCrm();
   const sellers =
@@ -41,13 +43,14 @@ export function CommercialSettings({ actor }: { actor: Identity }) {
           <p>Usuarios, reparto automático y bases de origen.</p>
         </div>
         <Feedback
-          error={identity.error ?? users.error ?? catalogs.error}
+          error={identity.error ?? users.error ?? catalogs.error ?? allocation.error}
           onRetry={() => {
             void identity.refetch();
             void users.refetch();
             void catalogs.refetch();
+            void allocation.refetch();
           }}
-          retrying={users.isFetching || catalogs.isFetching}
+          retrying={users.isFetching || catalogs.isFetching || allocation.isFetching}
         />
         <Feedback error={action.error} message={action.message} pending={action.pending} />
         <Tabs defaultValue='users'>
@@ -66,6 +69,45 @@ export function CommercialSettings({ actor }: { actor: Identity }) {
                 <CardTitle>Equipo comercial y reparto</CardTitle>
               </CardHeader>
               <CardContent>
+                <div className='flex flex-col gap-2 pb-4'>
+                  <div className='flex items-center gap-3'>
+                    <Switch
+                      id='ignore-workload'
+                      checked={allocation.data?.ignoreWorkload ?? false}
+                      disabled={action.pending || !allocation.isSuccess || allocation.isFetching}
+                      aria-describedby='assignment-mode-description'
+                      onCheckedChange={(ignoreWorkload) =>
+                        void action.run(
+                          async () => {
+                            await crmRequest<AssignmentSettings>('assignment-settings', {
+                              method: 'PATCH',
+                              body: JSON.stringify({ ignoreWorkload })
+                            });
+                            const result = await allocation.refetch();
+                            if (result.error) throw result.error;
+                          },
+                          ignoreWorkload
+                            ? 'Reparto por turnos habilitado.'
+                            : 'Reparto por carga habilitado.',
+                          'assignment-settings'
+                        )
+                      }
+                    />
+                    <label htmlFor='ignore-workload'>Repartir sin considerar carga</label>
+                  </div>
+                  <p id='assignment-mode-description' className='text-muted-foreground text-sm'>
+                    {!allocation.isSuccess
+                      ? allocation.isError
+                        ? 'No pudimos consultar el modo de reparto.'
+                        : 'Consultando el modo de reparto…'
+                      : allocation.data.ignoreWorkload
+                        ? 'Por turnos: un lead para cada participante habilitado, sin importar cuántos tenga a cargo.'
+                        : 'Por carga: recibe el próximo lead quien tenga menos leads activos. Venta y No califica no cuentan.'}
+                  </p>
+                  {action.pending && action.active === 'assignment-settings' && (
+                    <p role='status'>Guardando modo de reparto…</p>
+                  )}
+                </div>
                 <p>
                   La rotación incluye administradores y vendedores activos con recepción habilitada.
                   Al reactivar se distribuyen los pendientes por antigüedad.

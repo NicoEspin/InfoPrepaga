@@ -23,6 +23,12 @@ import { LeadStatus, TaskPriority } from '@prisma/client';
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
+export class AssignmentSettingsDto {
+  @ApiProperty({ description: 'Repartir por turnos sin considerar la carga' })
+  @IsBoolean()
+  ignoreWorkload!: boolean;
+}
+
 export class PageDto {
   @ApiPropertyOptional({ default: 1 })
   @Type(() => Number)

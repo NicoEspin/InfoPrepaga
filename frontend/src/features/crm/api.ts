@@ -19,6 +19,7 @@ export type Person = {
 };
 export type Source = { id: string; code: string; name: string; isBase: boolean; isActive: boolean };
 export type Catalogs = { statuses: { id: string; name: string }[]; sources: Source[] };
+export type AssignmentSettings = { ignoreWorkload: boolean };
 export type Seller = Person & {
   isActive: boolean;
   receivesLeads: boolean;

@@ -10,7 +10,7 @@ Administración actual: [cuentas ADMIN/VENDEDOR, bajas restaurables y renovació
 
 Mejoras de experiencia de uso: [cargas, guardados, errores y recuperación](docs/frontend-feedback.md).
 
-Leads, perfil, notas y Seguimientos ya tienen persistencia en NestJS/PostgreSQL. ADMIN administra toda la cartera, vendedores y bases; VENDEDOR gestiona únicamente sus asignados. El reparto usa una rotación transaccional entre administradores y vendedores activos habilitados y recupera pendientes al reactivarlos o reiniciar el backend.
+Leads, perfil, notas y Seguimientos ya tienen persistencia en NestJS/PostgreSQL. ADMIN administra toda la cartera, vendedores y bases; VENDEDOR gestiona únicamente sus asignados. El reparto es transaccional entre administradores y vendedores activos habilitados y recupera pendientes al reactivarlos o reiniciar el backend. En Administrador → Reparto, **Repartir sin considerar carga** alterna entre menor carga (valor inicial) y turnos estrictos. La carga cuenta cartera activa excepto Venta y No califica; los turnos entregan un lead por participante, independientemente de su cartera.
 
 Documentación actual: [decisiones e implementación](docs/backend-plan.md), [contratos, migraciones y pruebas](docs/backend-api.md), [deuda técnica y próximas etapas](docs/technical-debt.md). Antes de iniciar esta versión, revisar la base de desarrollo y aplicar la nueva migración con `pnpm -C backend prisma:deploy`. No se aplicaron migraciones a la base configurada del propietario: la verificación usa exclusivamente una base descartable.
 
