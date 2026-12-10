@@ -14,7 +14,17 @@ import {
 import { FieldGroup } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { LoadingButton } from '@/components/ui/loading-button';
-import { type Catalogs, type Lead, CrmError, crmRequest, useRefreshCrm } from '../api';
+import {
+  type Catalogs,
+  type Lead,
+  type Seller,
+  CrmError,
+  crmRequest,
+  personName,
+  useCrmQuery,
+  useIdentity,
+  useRefreshCrm
+} from '../api';
 import { Feedback, SelectField, TextField, useAction } from './shared';
 
 export function LeadForm({
@@ -30,6 +40,14 @@ export function LeadForm({
 }) {
   const action = useAction();
   const refresh = useRefreshCrm();
+  const identity = useIdentity();
+  const sellers = useCrmQuery<Seller[]>(identity.data?.id, 'users', admin && !lead);
+  const responsibles =
+    sellers.data?.filter(
+      (seller) =>
+        seller.isActive &&
+        seller.roles.some((role) => ['ADMIN', 'VENDEDOR'].includes(role.role.name))
+    ) ?? [];
   type Values = {
     name: string;
     phone: string;
@@ -37,6 +55,7 @@ export function LeadForm({
     company: string;
     observations: string;
     sourceId?: string;
+    assignedToId?: string;
   };
   const [review, setReview] = useState<{ values: Values; matches: DuplicatePage } | null>(null);
   const comparisonHeading = useRef<HTMLHeadingElement>(null);
@@ -74,7 +93,7 @@ export function LeadForm({
           <DialogDescription>
             {lead
               ? 'Los cambios se guardan en el CRM.'
-              : 'Se asignará por rotación entre vendedores habilitados.'}
+              : 'Elegí un responsable o usá el reparto automático configurado.'}
           </DialogDescription>
         </DialogHeader>
         {review && (
@@ -105,6 +124,17 @@ export function LeadForm({
                 <dt className='text-muted-foreground'>Origen</dt>
                 <dd>
                   {catalogs.sources.find((source) => source.id === review.values.sourceId)?.name}
+                </dd>
+              </div>
+              <div>
+                <dt className='text-muted-foreground'>Responsable</dt>
+                <dd>
+                  {review.values.assignedToId
+                    ? personName(
+                        responsibles.find((seller) => seller.id === review.values.assignedToId) ??
+                          null
+                      )
+                    : 'Asignación automática'}
                 </dd>
               </div>
             </dl>
@@ -168,7 +198,10 @@ export function LeadForm({
                 phone: String(data.get('phone') ?? ''),
                 company: String(data.get('company') ?? ''),
                 observations: String(data.get('observations') ?? ''),
-                ...(admin && { sourceId: String(data.get('sourceId')) })
+                ...(admin && { sourceId: String(data.get('sourceId')) }),
+                ...(admin && !lead && data.get('assignedToId')
+                  ? { assignedToId: String(data.get('assignedToId')) }
+                  : {})
               };
               if (!values.email.trim() && !values.phone.trim())
                 throw new Error('Ingresá teléfono o correo.');
@@ -211,6 +244,28 @@ export function LeadForm({
                   )}
                   required
                 />
+              )}
+              {admin && !lead && (
+                <>
+                  <SelectField
+                    label='Responsable'
+                    name='assignedToId'
+                    disabled={sellers.isPending || (sellers.isError && !sellers.data)}
+                    options={[
+                      {
+                        id: '',
+                        name: sellers.isPending ? 'Cargando responsables…' : 'Asignación automática'
+                      },
+                      ...responsibles.map((seller) => ({ id: seller.id, name: personName(seller) }))
+                    ]}
+                  />
+                  <Feedback error={sellers.error} />
+                  {sellers.isError && (
+                    <Button type='button' variant='outline' onClick={() => void sellers.refetch()}>
+                      Reintentar cargar responsables
+                    </Button>
+                  )}
+                </>
               )}
               <Feedback error={action.error} />
               <LoadingButton

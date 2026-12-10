@@ -595,13 +595,19 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
     assertAdmin(actor);
     return this.write(async (tx) => {
       await backfillPhoneKeys(tx);
-      const { reviewToken, ...values } = dto;
+      const { reviewToken, assignedToId, ...values } = dto;
       const current = await duplicateSnapshot(tx, values.phone);
       if (current.matches.length && current.reviewToken !== reviewToken)
         throw new ConflictException(
           'El teléfono tiene coincidencias nuevas o pendientes de revisar. Revisalas antes de crear el lead.',
         );
-      const lead = await this.createLeadInTransaction(tx, values, actor);
+      const lead = await this.insertLead(
+        tx,
+        values,
+        actor.id,
+        undefined,
+        assignedToId,
+      );
       // Audit every manual review without revealing foreign duplicate existence
       // to the seller who may receive the newly created lead through rotation.
       await this.activity(tx, lead.id, actor.id, 'creation-reviewed', {
@@ -670,13 +676,13 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
     dto: CreateLeadDto,
     actorId: string | null,
     imported?: Parameters<CrmService['createLeadInTransaction']>[3],
-    reviewedAssignedToId?: string,
+    explicitAssignedToId?: string,
   ) {
     await this.activeSource(tx, dto.sourceId);
     if (imported?.assignedToId)
       await this.manualResponsible(tx, imported.assignedToId);
-    if (reviewedAssignedToId)
-      await this.manualResponsible(tx, reviewedAssignedToId);
+    if (explicitAssignedToId)
+      await this.manualResponsible(tx, explicitAssignedToId);
     if (!dto.email?.trim() && !dto.phone?.trim())
       throw new BadRequestException('Ingresá teléfono o correo');
     // Older pending leads receive the preceding turns, including across batches.
@@ -692,7 +698,7 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
       portfolioClass === 'ACTIVE' &&
       (imported?.mode !== 'HISTORICAL' || imported.allowDistribution === true);
     const assignedToId =
-      reviewedAssignedToId ??
+      explicitAssignedToId ??
       imported?.assignedToId ??
       (eligible && !hasPending ? await this.nextSeller(tx) : null);
     const lead = await tx.lead.create({
@@ -722,11 +728,17 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
         rowNumber: imported.rowNumber,
       });
     if (assignedToId)
-      await this.activity(tx, lead.id, null, 'assigned', {
-        assignedToId,
-        automatic: !imported?.assignedToId && !reviewedAssignedToId,
-        leadVersion: lead.version,
-      });
+      await this.activity(
+        tx,
+        lead.id,
+        explicitAssignedToId ? actorId : null,
+        'assigned',
+        {
+          assignedToId,
+          automatic: !imported?.assignedToId && !explicitAssignedToId,
+          leadVersion: lead.version,
+        },
+      );
     return lead;
   }
   async editLead(id: string, dto: EditLeadDto, actor: AuthenticatedUser) {

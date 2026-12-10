@@ -11,6 +11,13 @@ import { CreateLeadDto, PageDto, VersionDto } from './crm.dto';
 
 export class ManualLeadDto extends CreateLeadDto {
   @ApiPropertyOptional({
+    description: 'Responsable activo; omitido usa el reparto automático',
+  })
+  @ValidateIf((_o, v: unknown) => v !== undefined)
+  @IsUUID()
+  assignedToId?: string;
+
+  @ApiPropertyOptional({
     description: 'Confirmación de las coincidencias revisadas',
   })
   @ValidateIf((_o, v: unknown) => v !== undefined)

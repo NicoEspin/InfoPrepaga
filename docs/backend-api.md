@@ -20,6 +20,8 @@ La migración aditiva `20261207120000_assignment_modes` agrega la configuración
 
 ## Operaciones
 
+En el alta manual, ADMIN puede elegir `assignedToId`: debe ser una cuenta activa, no eliminada, con rol ADMIN o VENDEDOR. La recepción automática pausada no impide esta asignación manual, igual que en la reasignación desde el perfil. Omitir el campo conserva el reparto configurado; `null`, una cadena vacía o un UUID inválido se rechazan. La asignación explícita se guarda en la misma transacción de creación, registra al administrador y `automatic=false` en el historial y no consume turnos. La revisión de duplicados conserva el responsable elegido. No requiere migraciones; publicar el backend antes del frontend. Revertir este cambio implica retirar el campo del formulario y de `ManualLeadDto` y restaurar la llamada previa de `createLead`; los responsables ya guardados se conservan.
+
 | NestJS | Entrada / respuesta | Acceso |
 | --- | --- | --- |
 | `GET /crm/catalogs` | `{statuses:[{id,name}], sources:[...]}`; incluye orígenes inactivos para historial | Ambos roles |
@@ -30,7 +32,7 @@ La migración aditiva `20261207120000_assignment_modes` agrega la configuración
 | `GET /crm/users` | Identidad mínima, roles, `isActive`, `receivesLeads`; nunca contraseña/tokens | ADMIN |
 | `PATCH /crm/users/:id` | `{isActive?,receivesLeads?}`; recepción de administradores y vendedores; acceso y recepción se modifican por separado | ADMIN |
 | `GET /crm/leads` | Página de leads con origen y responsable | Según asignación |
-| `POST /crm/leads` | `{name,sourceId,email?,phone?,company?,observations?}` → lead asignado o pendiente | ADMIN |
+| `POST /crm/leads` | `{name,sourceId,email?,phone?,company?,observations?,assignedToId?,reviewToken?}` → lead asignado o pendiente | ADMIN |
 | `GET /crm/leads/:id` | Lead con `nextActivity` o `null` | Según asignación |
 | `PATCH /crm/leads/:id` | Campos de contacto/observaciones + `version`; cambio de origen solo ADMIN | Según asignación |
 | `DELETE /crm/leads/:id` | `{version}` → `{deleted:true}`; borrado definitivo del lead y sus relaciones | ADMIN |

@@ -25,12 +25,14 @@ import {
   type Lead,
   type Page,
   type Seller,
+  crmRequest,
   personName,
   queryString,
   useCrmQuery,
-  useIdentity
+  useIdentity,
+  useRefreshCrm
 } from '../api';
-import { EmptyState, Feedback, LoadingState, Pagination, RefreshButton } from './shared';
+import { EmptyState, Feedback, LoadingState, Pagination, RefreshButton, useAction } from './shared';
 import { LeadForm } from './lead-form';
 import { LeadPhoneCell } from '@/features/leads/components/lead-phone-cell';
 import { PortfolioActions } from './portfolio-actions';
@@ -66,6 +68,8 @@ export function CommercialLeads({ actor }: { actor: Identity }) {
   const identity = useIdentity(actor);
   const user = identity.data ?? actor;
   const admin = user.roles.includes('ADMIN');
+  const action = useAction();
+  const refresh = useRefreshCrm();
   const { openLead } = useLeadProfile();
   const [selected, setSelected] = useState<Lead[]>([]);
   const [search, setSearch] = useState('');
@@ -83,6 +87,22 @@ export function CommercialLeads({ actor }: { actor: Identity }) {
     user.id,
     `leads?${queryString({ ...filters, importBatchId: admin ? filters.importBatchId : '', q, page, pageSize: 20 })}`
   );
+  function updateLead(lead: Lead, field: 'status' | 'assignedToId' | 'sourceId', value: string) {
+    if (!value || value === lead[field] || (field !== 'status' && !admin)) return;
+    const suffix = field === 'status' ? '/status' : field === 'assignedToId' ? '/assignment' : '';
+    void action.run(async () => {
+      try {
+        await crmRequest(`leads/${lead.id}${suffix}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ [field]: value, version: lead.version })
+        });
+        setSelected([]);
+      } finally {
+        // Reconcile conflicts and uncertain responses before another edit.
+        await refresh();
+      }
+    }, `Cambios guardados para ${lead.name}.`);
+  }
   function filter(key: keyof typeof filters, value: string) {
     setSelected([]);
     setFilters((previous) => ({ ...previous, [key]: value }));
@@ -296,6 +316,7 @@ export function CommercialLeads({ actor }: { actor: Identity }) {
           tabIndex={-1}
           className='focus-visible:outline-ring min-w-0 space-y-3 rounded-lg'
         >
+          <Feedback error={action.error} pending={action.pending} />
           {admin && filters.importBatchId && (
             <div className='flex flex-wrap items-center gap-2'>
               <Badge variant='secondary'>Leads del lote</Badge>
@@ -389,19 +410,68 @@ export function CommercialLeads({ actor }: { actor: Identity }) {
                             </div>
                           </TableCell>
                           <TableCell>
-                            <Badge variant='secondary'>
-                              {catalogs.data?.statuses.find((status) => status.id === lead.status)
-                                ?.name ?? lead.status}
-                            </Badge>
+                            <LeadTableSelect
+                              label={`Estado de ${lead.name}`}
+                              value={lead.status}
+                              currentLabel={
+                                catalogs.data?.statuses.find((s) => s.id === lead.status)?.name ??
+                                lead.status
+                              }
+                              options={catalogs.data?.statuses ?? []}
+                              disabled={action.pending || !catalogs.data || leads.isFetching}
+                              onChange={(value) => updateLead(lead, 'status', value)}
+                            />
                           </TableCell>
-                          <TableCell>{personName(lead.assignedTo)}</TableCell>
+                          <TableCell>
+                            {admin ? (
+                              <LeadTableSelect
+                                label={`Responsable de ${lead.name}`}
+                                title='Reasignar el lead y transferir sus tareas pendientes'
+                                value={lead.assignedToId ?? ''}
+                                currentLabel={personName(lead.assignedTo)}
+                                options={
+                                  sellers.data
+                                    ?.filter(
+                                      (seller) =>
+                                        seller.isActive &&
+                                        seller.roles.some((role) =>
+                                          ['ADMIN', 'VENDEDOR'].includes(role.role.name)
+                                        )
+                                    )
+                                    .map((seller) => ({
+                                      id: seller.id,
+                                      name: personName(seller)
+                                    })) ?? []
+                                }
+                                disabled={action.pending || !sellers.data || leads.isFetching}
+                                onChange={(value) => updateLead(lead, 'assignedToId', value)}
+                              />
+                            ) : (
+                              personName(lead.assignedTo)
+                            )}
+                          </TableCell>
                           <TableCell>
                             <LeadPhoneCell phone={lead.phone} />
                             <div className='text-muted-foreground'>
                               {lead.email ?? 'Sin correo'}
                             </div>
                           </TableCell>
-                          <TableCell>{lead.source.name}</TableCell>
+                          <TableCell>
+                            {admin ? (
+                              <LeadTableSelect
+                                label={`Origen de ${lead.name}`}
+                                value={lead.sourceId}
+                                currentLabel={lead.source.name}
+                                options={
+                                  catalogs.data?.sources.filter((source) => source.isActive) ?? []
+                                }
+                                disabled={action.pending || !catalogs.data || leads.isFetching}
+                                onChange={(value) => updateLead(lead, 'sourceId', value)}
+                              />
+                            ) : (
+                              lead.source.name
+                            )}
+                          </TableCell>
                           <TableCell className='text-muted-foreground tabular-nums'>
                             {format.format(new Date(lead.updatedAt))}
                           </TableCell>
@@ -417,7 +487,7 @@ export function CommercialLeads({ actor }: { actor: Identity }) {
                               <DropdownMenuContent align='end'>
                                 <DropdownMenuGroup>
                                   <DropdownMenuItem
-                                    disabled={!catalogs.data}
+                                    disabled={action.pending || !catalogs.data}
                                     onClick={() => {
                                       const trigger = document.getElementById(
                                         `lead-actions-${lead.id}`
@@ -483,5 +553,46 @@ export function CommercialLeads({ actor }: { actor: Identity }) {
         )}
       </div>
     </CrmContent>
+  );
+}
+
+function LeadTableSelect({
+  label,
+  title,
+  value,
+  currentLabel,
+  options,
+  disabled,
+  onChange
+}: {
+  label: string;
+  title?: string;
+  value: string;
+  currentLabel: string;
+  options: { id: string; name: string }[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <NativeSelect
+      aria-label={label}
+      title={title}
+      className='w-44'
+      size='sm'
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {!options.some((option) => option.id === value) && (
+        <NativeSelectOption value={value} disabled>
+          {currentLabel}
+        </NativeSelectOption>
+      )}
+      {options.map((option) => (
+        <NativeSelectOption key={option.id} value={option.id}>
+          {option.name}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
   );
 }
