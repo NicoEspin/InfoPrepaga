@@ -44,6 +44,8 @@ export class PipelineController {
               'company',
               'version',
               'commercialStage',
+              'stageEnteredAt',
+              'latestNote',
               'source',
               'assignedTo',
             ],
@@ -55,6 +57,16 @@ export class PipelineController {
               commercialStage: {
                 type: 'string',
                 enum: Object.values(CommercialStage),
+              },
+              stageEnteredAt: { type: 'string', format: 'date-time' },
+              latestNote: {
+                type: 'object',
+                nullable: true,
+                required: ['id', 'text'],
+                properties: {
+                  id: { type: 'string', format: 'uuid' },
+                  text: { type: 'string' },
+                },
               },
               source: {
                 type: 'object',

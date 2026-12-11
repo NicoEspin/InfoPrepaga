@@ -346,7 +346,10 @@ export function CommercialProfileModal({
                           form.reset();
                           setNote('');
                           setNotesPage(1);
-                          await refresh();
+                          await Promise.all([
+                            refresh(),
+                            client.invalidateQueries({ queryKey: ['pipeline', actor?.id] })
+                          ]);
                         },
                         'Nota guardada.',
                         'note'

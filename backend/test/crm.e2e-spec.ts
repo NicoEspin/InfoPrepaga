@@ -921,6 +921,116 @@ suite('Commercial API with real PostgreSQL and sessions', () => {
     await api().get('/crm/leads/export').set(auth(sellerA)).expect(400);
   });
 
+  it('shows all note authors to the assigned seller and keeps stage age tied to movements', async () => {
+    const name = `Pipeline ${randomUUID()}`;
+    const commercialStartedAt = new Date(Date.now() - 5 * 86_400_000);
+    const lead = await db.lead.create({
+      data: { name, sourceId, assignedToId: sellerAId, commercialStartedAt },
+    });
+    const pipelinePath = `/crm/pipeline?q=${encodeURIComponent(name)}`;
+    const read = (token: string) =>
+      api().get(pipelinePath).set(auth(token)).expect(200);
+    const notesPath = `/crm/leads/${lead.id}/notes`;
+
+    expect((await read(sellerA)).body).toMatchObject({
+      items: [
+        {
+          id: lead.id,
+          latestNote: null,
+          stageEnteredAt: commercialStartedAt.toISOString(),
+        },
+      ],
+      total: 1,
+    });
+    await api()
+      .post(notesPath)
+      .set(auth(sellerB))
+      .send({ text: 'Ajena' })
+      .expect(404);
+    const sellerNote = await api()
+      .post(notesPath)
+      .set(auth(sellerA))
+      .send({ text: 'Primera nota' })
+      .expect(201);
+    const note = await api()
+      .post(notesPath)
+      .set(auth(admin))
+      .send({ text: 'Nota del administrador' })
+      .expect(201);
+    const noteId = (note.body as { id: string }).id;
+    const stageEntry = {
+      id: lead.id,
+      latestNote: { id: noteId, text: 'Nota del administrador' },
+    };
+    const expectNoteHistory = async (token: string) => {
+      const response = await api().get(notesPath).set(auth(token)).expect(200);
+      expect(response.body).toMatchObject({
+        total: 2,
+        items: [
+          {
+            id: noteId,
+            text: 'Nota del administrador',
+            author: { id: adminId },
+          },
+          {
+            id: (sellerNote.body as { id: string }).id,
+            text: 'Primera nota',
+            author: { id: sellerAId },
+          },
+        ],
+      });
+    };
+    await expectNoteHistory(sellerA);
+    await api().get(notesPath).set(auth(sellerB)).expect(404);
+    for (const token of [sellerA, admin]) {
+      expect((await read(token)).body).toMatchObject({
+        items: [
+          {
+            ...stageEntry,
+            stageEnteredAt: commercialStartedAt.toISOString(),
+            version: lead.version + 2,
+          },
+        ],
+      });
+    }
+    expect((await read(sellerB)).body).toMatchObject({ items: [], total: 0 });
+
+    await api()
+      .patch(`/crm/pipeline/${lead.id}`)
+      .set(auth(sellerA))
+      .send({ version: lead.version + 2, stage: 'CONTACTED' })
+      .expect(200);
+    const movement = await db.commercialMovement.findFirstOrThrow({
+      where: { leadId: lead.id },
+    });
+    expect((await read(sellerA)).body).toMatchObject({
+      items: [
+        {
+          ...stageEntry,
+          commercialStage: 'CONTACTED',
+          stageEnteredAt: movement.effectiveAt.toISOString(),
+        },
+      ],
+    });
+    await api()
+      .patch(`/crm/leads/${lead.id}/assignment`)
+      .set(auth(admin))
+      .send({ version: lead.version + 3, assignedToId: sellerBId })
+      .expect(200);
+    await expectNoteHistory(sellerB);
+    expect((await read(sellerB)).body).toMatchObject({
+      items: [stageEntry],
+      total: 1,
+    });
+    await api().get(notesPath).set(auth(sellerA)).expect(404);
+    expect((await read(sellerA)).body).toMatchObject({ items: [], total: 0 });
+    await api()
+      .delete(`/crm/leads/${lead.id}`)
+      .set(auth(admin))
+      .send({ version: lead.version + 4 })
+      .expect(200);
+  });
+
   it('recovers pending distribution after restart and revokes inactive accounts', async () => {
     await api()
       .patch(`/crm/users/${sellerAId}`)

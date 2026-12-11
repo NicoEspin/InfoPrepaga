@@ -1,5 +1,5 @@
 'use client';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { LeadPhoneCell } from '@/features/leads/components/lead-phone-cell';
-import { TaskDetails } from '@/features/crm/components/task-details';
+import { PipelineNoteDialog } from './pipeline-note-dialog';
 import { Input } from '@/components/ui/input';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -45,6 +45,7 @@ import {
 } from '@/components/ui/dialog';
 import { useLeadProfile } from '@/features/lead-profile/components/lead-profile-provider';
 import { useDebounce } from '@/hooks/use-debounce';
+import { cn } from '@/lib/utils';
 import {
   type Catalogs,
   type Identity,
@@ -65,13 +66,7 @@ const monthFormat = new Intl.DateTimeFormat('es-AR', {
 });
 
 const stageEntries = Object.entries(stages) as [Stage, string][];
-const activityDateFormat = new Intl.DateTimeFormat('es-AR', {
-  day: '2-digit',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'America/Argentina/Buenos_Aires'
-});
+const millisecondsPerDay = 24 * 60 * 60 * 1000;
 
 const moveWithArrows: KeyboardCoordinateGetter = (event, { context, currentCoordinates }) => {
   if (event.code !== KeyboardCode.Left && event.code !== KeyboardCode.Right) return;
@@ -107,14 +102,16 @@ function PipelineLeadCard({
   lead,
   disabled,
   statusLabel,
-  onActivity,
+  actorId,
+  now,
   onOpen,
   onMove
 }: {
   lead: PipelineLead;
   disabled: boolean;
   statusLabel: string;
-  onActivity: (id: string) => void;
+  actorId: string;
+  now: number;
   onOpen: (id: string) => void;
   onMove: (lead: PipelineLead, target: Stage) => void;
 }) {
@@ -122,6 +119,10 @@ function PipelineLeadCard({
     id: lead.id,
     disabled
   });
+  const daysInStage = Math.max(
+    0,
+    Math.floor((now - Date.parse(lead.stageEnteredAt)) / millisecondsPerDay)
+  );
 
   return (
     <Card
@@ -202,33 +203,35 @@ function PipelineLeadCard({
               : 'Sin asignar'}
           </span>
         </p>
-        <div className='pipeline-lead-activity'>
-          <Icons.calendar aria-hidden='true' />
-          {lead.nextActivity ? (
-            <>
-              <div className='min-w-0 flex-1'>
-                <p className='truncate' title={lead.nextActivity.title}>
-                  {lead.nextActivity.title}
-                </p>
-                <time dateTime={lead.nextActivity.dueAt} title='Fecha y hora · Buenos Aires'>
-                  {activityDateFormat.format(new Date(lead.nextActivity.dueAt))}
-                </time>
-              </div>
-              <Button
-                type='button'
-                variant='ghost'
-                size='icon-sm'
-                title='Abrir actividad'
-                aria-label={`Abrir actividad ${lead.nextActivity.title} de ${lead.name}`}
-                onClick={() => onActivity(lead.nextActivity!.id)}
-              >
-                <Icons.arrowRight aria-hidden='true' />
-              </Button>
-            </>
+        <div className='bg-muted flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5'>
+          {lead.latestNote ? (
+            <button
+              type='button'
+              className='focus-visible:outline-ring min-w-0 flex-1 rounded-sm text-left text-xs hover:underline'
+              aria-label={`Ver notas de ${lead.name}. Última nota: ${lead.latestNote.text}`}
+              title={lead.latestNote.text}
+              onClick={() => onOpen(lead.id)}
+            >
+              <span className='line-clamp-2 wrap-anywhere'>{lead.latestNote.text}</span>
+            </button>
           ) : (
-            <span>Sin próxima actividad</span>
+            <span className='text-muted-foreground flex-1 text-xs'>Sin notas</span>
           )}
+          <PipelineNoteDialog actorId={actorId} lead={lead} />
         </div>
+        {lead.commercialStage !== 'PROPOSAL' &&
+          lead.commercialStage !== 'CLOSED' &&
+          Number.isFinite(daysInStage) && (
+            <p
+              className={cn(
+                'flex items-center gap-1.5 text-xs',
+                daysInStage > 3 ? 'text-destructive font-semibold' : 'text-muted-foreground'
+              )}
+            >
+              <Icons.clock className='size-3.5' aria-hidden='true' />
+              {daysInStage} {daysInStage === 1 ? 'día' : 'días'} en esta etapa
+            </p>
+          )}
         <NativeSelect
           className='w-full'
           aria-label={`Etapa de ${lead.name}`}
@@ -289,7 +292,11 @@ export function CommercialPipeline({
   const [correction, setCorrection] = useState<{ lead: PipelineLead; stage: Stage } | null>(null);
   const [reason, setReason] = useState('');
   const [draggedLead, setDraggedLead] = useState<PipelineLead | null>(null);
-  const [activityId, setActivityId] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const boardViewport = useRef<HTMLDivElement>(null);
   const dndId = useId();
   const sensors = useSensors(
@@ -562,7 +569,8 @@ export function CommercialPipeline({
                                     catalogs.data?.statuses.find((status) => status.id === l.status)
                                       ?.name ?? 'Estado no disponible'
                                   }
-                                  onActivity={setActivityId}
+                                  actorId={actor.id}
+                                  now={Math.max(now, leads.dataUpdatedAt)}
                                   disabled={busy || (l.commercialStage === 'PROPOSAL' && !admin)}
                                   onOpen={openLead}
                                   onMove={(lead, target) => void move(lead, target)}
@@ -596,16 +604,6 @@ export function CommercialPipeline({
               />
             </>
           )
-        )}
-        {activityId && (
-          <TaskDetails
-            actor={actor}
-            taskId={activityId}
-            onClose={() => {
-              setActivityId(null);
-              void client.invalidateQueries({ queryKey: ['pipeline', actor.id] });
-            }}
-          />
         )}
         <Dialog
           open={!!correction}

@@ -13,6 +13,9 @@ describe('Pipeline card data', () => {
   };
 
   function setup() {
+    const commercialStartedAt = new Date('2026-01-01T09:00:00Z');
+    const effectiveAt = new Date('2026-01-03T09:00:00Z');
+    const note = { id: 'note', text: 'Pidió una cotización' };
     const activity = {
       id: 'task',
       title: 'Llamar',
@@ -26,8 +29,19 @@ describe('Pipeline card data', () => {
             phone: '+5491112345678',
             status: 'NEW',
             tasks: [activity],
+            commercialStartedAt,
+            movements: [{ effectiveAt }],
+            notes: [note],
           },
-          { id: 'empty', phone: null, status: 'NEW', tasks: [] },
+          {
+            id: 'empty',
+            phone: null,
+            status: 'NEW',
+            tasks: [],
+            commercialStartedAt,
+            movements: [],
+            notes: [],
+          },
         ]),
         count: jest.fn().mockResolvedValue(2),
       },
@@ -42,13 +56,17 @@ describe('Pipeline card data', () => {
       ),
       tx,
       activity,
+      note,
+      commercialStartedAt,
+      effectiveAt,
     };
   }
 
   it.each([seller, { ...seller, roles: ['ADMIN'] }])(
-    'returns minimal pending activity data for $roles',
+    'returns the latest note and stage entry for $roles',
     async (actor) => {
-      const { service, tx, activity } = setup();
+      const { service, tx, activity, note, commercialStartedAt, effectiveAt } =
+        setup();
       const result = await service.list(
         Object.assign(new PipelineQueryDto(), {
           month: '2026-01',
@@ -62,8 +80,14 @@ describe('Pipeline card data', () => {
         phone: '+5491112345678',
         status: 'NEW',
         nextActivity: activity,
+        latestNote: note,
+        stageEnteredAt: effectiveAt,
       });
-      expect(result.items[1].nextActivity).toBeNull();
+      expect(result.items[1]).toMatchObject({
+        nextActivity: null,
+        latestNote: null,
+        stageEnteredAt: commercialStartedAt,
+      });
       const scope = actor.roles.includes('ADMIN')
         ? {}
         : { assignedToId: actor.id };
@@ -82,6 +106,16 @@ describe('Pipeline card data', () => {
         orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
         take: 1,
         select: { id: true, title: true, dueAt: true },
+      });
+      expect(args.select?.notes).toEqual({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 1,
+        select: { id: true, text: true },
+      });
+      expect(args.select?.movements).toEqual({
+        orderBy: [{ effectiveAt: 'desc' }, { leadVersion: 'desc' }],
+        take: 1,
+        select: { effectiveAt: true },
       });
       expect(countCalls[0][0].where).toEqual(args.where);
     },

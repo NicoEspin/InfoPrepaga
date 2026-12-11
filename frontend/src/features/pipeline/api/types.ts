@@ -13,7 +13,8 @@ export type PipelineLead = {
   company: string | null;
   phone: string | null;
   status: string;
-  nextActivity: { id: string; title: string; dueAt: string } | null;
+  latestNote: { id: string; text: string } | null;
+  stageEnteredAt: string;
   version: number;
   commercialStage: Stage;
   source: { id: string; name: string };

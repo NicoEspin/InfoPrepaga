@@ -36,7 +36,11 @@ Para publicar este cambio se deben desplegar backend y frontend juntos mediante 
 
 ## Pipeline, venta y permisos
 
-Las tarjetas muestran iniciales, teléfono con acceso manual a WhatsApp, estado de contacto, origen y responsable. `GET /crm/pipeline` agrega `phone`, `status` y `nextActivity` (`{ id, title, dueAt }` o `null`). La actividad es la tarea vinculada pendiente con menor `dueAt`, desempate por ID; incluye vencidas y excluye completadas, igual que el perfil. Solo se consulta una por lead dentro del alcance autorizado del tablero. El botón abre el detalle existente de tareas, que vuelve a validar acceso en el backend. Las fechas se presentan en Buenos Aires. No hay migración ni envío automático de mensajes.
+Las tarjetas muestran iniciales, teléfono con acceso manual a WhatsApp, estado de contacto, origen, responsable y una vista previa de la última nota. La ficha del lead tiene el historial completo. El botón **+** guarda por el endpoint existente `POST /crm/leads/:id/notes`, con el mismo control de acceso y el límite de 500 caracteres.
+
+VENDEDOR puede leer todas las notas de sus leads asignados, incluidas las escritas por ADMIN o por un responsable anterior. Al reasignar el lead, el acceso al historial pasa al nuevo responsable.
+
+`GET /crm/pipeline` agrega `latestNote` (`{ id, text }` o `null`) y `stageEnteredAt` (fecha y hora ISO). La nota se ordena por fecha de creación e ID descendentes. El inicio de la etapa se toma del último movimiento, ordenado por instante efectivo y versión descendentes. Si todavía no hay movimientos, se usa el inicio comercial registrado del lead. En Nuevo, Contactado y Cotizado se cuentan días completos de 24 horas y el contador se pone rojo desde el cuarto día. Venta y No califica se muestran sin contador. Guardar notas no cambia la fecha de entrada a la etapa. El campo `nextActivity` sigue disponible para clientes existentes.
 
 El tablero abre en el mes actual de Buenos Aires y permite elegir un mes anterior. Solo muestra leads en gestión (`ACTIVE`) y sus etapas vigentes. La captación nueva se ubica por su alta en el CRM. La cartera migrada se ubica por la fecha original válida del Excel. Los migrados sin esa fecha se consultan desde Leads.
 

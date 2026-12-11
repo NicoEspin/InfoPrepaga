@@ -218,8 +218,7 @@
   gap: 4px 8px;
   min-width: 0;
 }
-.pipeline-lead-owner,
-.pipeline-lead-activity {
+.pipeline-lead-owner {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -230,21 +229,10 @@
 .pipeline-lead-owner > span {
   overflow-wrap: anywhere;
 }
-.pipeline-lead-owner > svg,
-.pipeline-lead-activity > svg {
+.pipeline-lead-owner > svg {
   width: 14px;
   height: 14px;
   flex-shrink: 0;
-}
-.pipeline-lead-activity {
-  padding: 7px 8px;
-  border-radius: var(--radius);
-  background: var(--muted);
-  min-height: 42px;
-}
-.pipeline-lead-activity p {
-  color: var(--foreground);
-  font-weight: 500;
 }
 .pipeline-drag-handle {
   cursor: grab;
