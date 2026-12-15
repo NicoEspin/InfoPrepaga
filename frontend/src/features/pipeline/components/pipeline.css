@@ -102,6 +102,30 @@
   gap: 14px;
   min-width: 1280px;
 }
+.pipeline-board-region {
+  min-width: 0;
+}
+.pipeline-scroll-with-sticky-bar {
+  padding-bottom: 0;
+  scrollbar-width: none;
+}
+.pipeline-scroll-with-sticky-bar::-webkit-scrollbar {
+  display: none;
+}
+.pipeline-sticky-scrollbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  overflow-x: scroll;
+  overflow-y: hidden;
+  padding-block: 4px;
+  background: var(--background);
+  scrollbar-color: var(--muted-foreground) var(--muted);
+  outline-offset: -2px;
+}
+.pipeline-scrollbar-track {
+  height: 1px;
+}
 .pipeline-column {
   --stage-color: var(--chart-2);
   --stage-background: var(--muted);

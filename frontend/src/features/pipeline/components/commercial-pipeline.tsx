@@ -24,6 +24,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { LeadPhoneCell } from '@/features/leads/components/lead-phone-cell';
 import { PipelineNoteDialog } from './pipeline-note-dialog';
+import { PipelineBoardScroll } from './pipeline-board-scroll';
 import { Input } from '@/components/ui/input';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -537,14 +538,7 @@ export function CommercialPipeline({
                     }
                   }}
                 >
-                  <div
-                    ref={boardViewport}
-                    className='pipeline-scroll focus-visible:outline-ring'
-                    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow arrow-key scrolling of the board.
-                    tabIndex={0}
-                    role='region'
-                    aria-label='Tablero comercial con desplazamiento horizontal'
-                  >
+                  <PipelineBoardScroll viewportRef={boardViewport}>
                     <div className='pipeline-board'>
                       {stageEntries.map(([key, label]) => {
                         const items = leads.data.items.filter((l) => l.commercialStage === key);
@@ -584,7 +578,7 @@ export function CommercialPipeline({
                         );
                       })}
                     </div>
-                  </div>
+                  </PipelineBoardScroll>
                   <DragOverlay dropAnimation={null}>
                     {draggedLead && (
                       <div className='pipeline-drag-preview' aria-hidden='true'>
