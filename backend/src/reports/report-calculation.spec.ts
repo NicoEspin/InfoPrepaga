@@ -11,7 +11,7 @@ import { ReportInputDto } from './reports.dto';
 
 describe('Commercial calculation v1', () => {
   it('uses the renamed stages for new reports and preserves saved report labels', () => {
-    expect(calculationVersion).toBe(3);
+    expect(calculationVersion).toBe(4);
     expect(stageNamesForVersion(3)).toMatchObject({
       FOLLOW_UP: 'Cotizado',
       PROPOSAL: 'Venta',

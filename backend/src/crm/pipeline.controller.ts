@@ -18,6 +18,7 @@ import { CommercialStage } from '@prisma/client';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user.type';
+import { VersionDto } from './crm.dto';
 import { PipelineService } from './pipeline.service';
 import { MovePipelineDto, PipelineQueryDto } from './pipeline.dto';
 
@@ -56,7 +57,7 @@ export class PipelineController {
               version: { type: 'integer' },
               commercialStage: {
                 type: 'string',
-                enum: Object.values(CommercialStage),
+                enum: [...Object.values(CommercialStage), 'UNKNOWN'],
               },
               stageEnteredAt: { type: 'string', format: 'date-time' },
               latestNote: {
@@ -87,6 +88,8 @@ export class PipelineController {
             },
           },
         },
+        periodsEnabled: { type: 'boolean' },
+        readOnly: { type: 'boolean' },
         total: { type: 'integer' },
         page: { type: 'integer' },
         pageSize: { type: 'integer' },
@@ -103,6 +106,19 @@ export class PipelineController {
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.pipeline.list(query, actor);
+  }
+  @Patch(':id/reactivate')
+  @ApiOperation({
+    summary:
+      'Reactivar en el mes actual conservando etapa; ADMIN o vendedor asignado',
+  })
+  @Header('Cache-Control', 'private, no-store')
+  reactivate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VersionDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.pipeline.reactivate(id, dto.version, actor);
   }
   @Patch(':id')
   @ApiResponse({

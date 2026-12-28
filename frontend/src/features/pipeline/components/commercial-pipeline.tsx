@@ -85,7 +85,8 @@ const moveWithArrows: KeyboardCoordinateGetter = (event, { context, currentCoord
 };
 
 function PipelineColumn({ stage, children }: { stage: Stage; children: ReactNode }) {
-  const { setNodeRef, isOver } = useDroppable({ id: stage });
+  const { setNodeRef, isOver } = useDroppable({ id: stage, disabled: stage === 'UNKNOWN' });
+
   return (
     <section
       ref={setNodeRef}
@@ -106,9 +107,11 @@ function PipelineLeadCard({
   actorId,
   now,
   onOpen,
-  onMove
+  onMove,
+  periodsEnabled = false
 }: {
   lead: PipelineLead;
+  periodsEnabled?: boolean;
   disabled: boolean;
   statusLabel: string;
   actorId: string;
@@ -222,6 +225,8 @@ function PipelineLeadCard({
         </div>
         {lead.commercialStage !== 'PROPOSAL' &&
           lead.commercialStage !== 'CLOSED' &&
+          lead.commercialStage !== 'NOT_INTERESTED' &&
+          lead.commercialStage !== 'UNKNOWN' &&
           Number.isFinite(daysInStage) && (
             <p
               className={cn(
@@ -240,11 +245,22 @@ function PipelineLeadCard({
           disabled={disabled}
           onChange={(e) => onMove(lead, e.target.value as Stage)}
         >
-          {stageEntries.map(([stage, label]) => (
-            <NativeSelectOption key={stage} value={stage}>
-              {label}
-            </NativeSelectOption>
-          ))}
+          {lead.commercialStage === 'UNKNOWN' && (
+            <NativeSelectOption value='UNKNOWN'>Sin historial verificable</NativeSelectOption>
+          )}
+          {stageEntries
+            .filter(
+              ([key]) =>
+                key !== 'UNKNOWN' &&
+                (key !== 'NOT_INTERESTED' ||
+                  periodsEnabled ||
+                  lead.commercialStage === 'NOT_INTERESTED')
+            )
+            .map(([stage, label]) => (
+              <NativeSelectOption key={stage} value={stage}>
+                {label}
+              </NativeSelectOption>
+            ))}
         </NativeSelect>
       </CardContent>
     </Card>
@@ -324,13 +340,22 @@ export function CommercialPipeline({
   function changeMonth(value: string) {
     setMonthDraft(value);
     setMonthInvalid(false);
+    setError(null);
+    setMessage('');
     if (!/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value) || value > currentMonth) return;
     setMonth(value);
     setPage(1);
   }
 
   async function move(lead: PipelineLead, target: Stage, correctionReason?: string) {
-    if (lead.commercialStage === target || lock.current) return;
+    if (
+      lead.commercialStage === target ||
+      lock.current ||
+      target === 'UNKNOWN' ||
+      leads.data?.readOnly
+    )
+      return;
+
     if (lead.commercialStage === 'PROPOSAL' && !correctionReason) {
       if (admin) {
         setCorrection({ lead, stage: target });
@@ -343,7 +368,8 @@ export function CommercialPipeline({
     setError(null);
     setMessage('');
     try {
-      await moveStage(lead.id, lead.version, target, correctionReason);
+      await moveStage(lead.id, lead.version, target, correctionReason, month);
+
       setCorrection(null);
       setMessage(`${lead.name}: ${stages[target]}. Movimiento guardado.`);
       await Promise.all([
@@ -363,7 +389,12 @@ export function CommercialPipeline({
       <div className='pipeline-content flex flex-col gap-4'>
         <CrmPageHeader
           title='Pipeline comercial'
-          description='Un recorrido por lead. Entrar en Venta registra una venta ganada. No califica conserva el lead y permite recuperarlo.'
+
+          description={
+            leads.data?.readOnly
+              ? 'Pipeline histórico: conserva la etapa al cierre del mes. Reactivá desde Leads para continuar en el pipeline actual.'
+              : 'Un recorrido por lead. Entrar en Venta registra una venta ganada. Las etapas de descarte conservan el lead y permiten recuperarlo.'
+          }
         />
         <fieldset className='bg-card grid min-w-0 gap-3 rounded-lg border p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-3 xl:grid-cols-5'>
           <legend className='sr-only'>Filtros del pipeline</legend>
@@ -468,11 +499,19 @@ export function CommercialPipeline({
               }}
             >
               <NativeSelectOption value=''>Todas</NativeSelectOption>
-              {stageEntries.map(([k, v]) => (
-                <NativeSelectOption key={k} value={k}>
-                  {v}
-                </NativeSelectOption>
-              ))}
+              {stageEntries
+                .filter(
+                  ([key]) =>
+                    key !== 'UNKNOWN' &&
+                    (key !== 'NOT_INTERESTED' ||
+                      catalogs.data?.pipelinePeriodsEnabled ||
+                      leads.data?.items.some((item) => item.commercialStage === 'NOT_INTERESTED'))
+                )
+                .map(([k, v]) => (
+                  <NativeSelectOption key={k} value={k}>
+                    {v}
+                  </NativeSelectOption>
+                ))}
             </NativeSelect>
           </Field>
         </fieldset>
@@ -487,10 +526,16 @@ export function CommercialPipeline({
         />
         <Feedback error={error} message={message} pending={busy} />
         <p className='pipeline-instructions'>
-          Arrastrá desde el agarre de la tarjeta o usá el selector para cambiar de etapa. Los
-          estados de contacto son independientes de estas etapas. Solo ADMIN puede corregir una
-          venta. Podés recuperar tus leads de No califica moviéndolos a otra etapa. El responsable
-          de la venta es quien tenía asignado el lead.
+          {leads.data?.readOnly ? (
+            'Este pipeline es de solo lectura. Para continuar la gestión, reactivá el lead desde la tabla o su perfil.'
+          ) : (
+            <>
+              Arrastrá desde el agarre de la tarjeta o usá el selector para cambiar de etapa. Los
+              estados de contacto son independientes de estas etapas. Solo ADMIN puede corregir una
+              venta. Podés recuperar tus leads de No califica o No interesa moviéndolos a otra
+              etapa. El responsable de la venta es quien tenía asignado el lead.
+            </>
+          )}
         </p>
         {leads.isPending ? (
           <LoadingState />
@@ -540,43 +585,61 @@ export function CommercialPipeline({
                 >
                   <PipelineBoardScroll viewportRef={boardViewport}>
                     <div className='pipeline-board'>
-                      {stageEntries.map(([key, label]) => {
-                        const items = leads.data.items.filter((l) => l.commercialStage === key);
-                        return (
-                          <PipelineColumn key={key} stage={key}>
-                            <div className='pipeline-column-heading'>
-                              <div>
-                                <h2>
-                                  <span />
-                                  {label}
-                                </h2>
-                                <span className='pipeline-count'>{items.length}</span>
+                      {stageEntries
+                        .filter(
+                          ([key]) =>
+                            (key !== 'NOT_INTERESTED' ||
+                              catalogs.data?.pipelinePeriodsEnabled ||
+                              leads.data?.items.some(
+                                (item) => item.commercialStage === 'NOT_INTERESTED'
+                              )) &&
+                            (key !== 'UNKNOWN' ||
+                              leads.data.items.some((l) => l.commercialStage === 'UNKNOWN'))
+                        )
+                        .map(([key, label]) => {
+                          const items = leads.data.items.filter((l) => l.commercialStage === key);
+                          return (
+                            <PipelineColumn key={key} stage={key}>
+                              <div className='pipeline-column-heading'>
+                                <div>
+                                  <h2>
+                                    <span />
+                                    {label}
+                                  </h2>
+                                  <span className='pipeline-count'>{items.length}</span>
+                                </div>
+                                <p>En esta página</p>
                               </div>
-                              <p>En esta página</p>
-                            </div>
-                            <div className='pipeline-column-cards'>
-                              {items.map((l) => (
-                                <PipelineLeadCard
-                                  key={l.id}
-                                  lead={l}
-                                  statusLabel={
-                                    catalogs.data?.statuses.find((status) => status.id === l.status)
-                                      ?.name ?? 'Estado no disponible'
-                                  }
-                                  actorId={actor.id}
-                                  now={Math.max(now, leads.dataUpdatedAt)}
-                                  disabled={busy || (l.commercialStage === 'PROPOSAL' && !admin)}
-                                  onOpen={openLead}
-                                  onMove={(lead, target) => void move(lead, target)}
-                                />
-                              ))}
-                              {!items.length && (
-                                <p className='pipeline-column-empty'>Sin leads en esta página.</p>
-                              )}
-                            </div>
-                          </PipelineColumn>
-                        );
-                      })}
+                              <div className='pipeline-column-cards'>
+                                {items.map((l) => (
+                                  <PipelineLeadCard
+                                    key={l.id}
+                                    lead={l}
+                                    statusLabel={
+                                      catalogs.data?.statuses.find(
+                                        (status) => status.id === l.status
+                                      )?.name ?? 'Estado no disponible'
+                                    }
+                                    actorId={actor.id}
+                                    now={Math.max(now, leads.dataUpdatedAt)}
+                                    periodsEnabled={catalogs.data?.pipelinePeriodsEnabled}
+                                    disabled={
+                                      busy ||
+                                      Boolean(leads.data.readOnly) ||
+                                      l.commercialStage === 'UNKNOWN' ||
+                                      (l.commercialStage === 'PROPOSAL' && !admin)
+                                    }
+                                    onOpen={openLead}
+                                    onMove={(lead, target) => void move(lead, target)}
+                                  />
+                                ))}
+                                {!items.length && (
+                                  <p className='pipeline-column-empty'>Sin leads en esta página.</p>
+                                )}
+                              </div>
+                            </PipelineColumn>
+                          );
+                        })}
                     </div>
                   </PipelineBoardScroll>
                   <DragOverlay dropAnimation={null}>

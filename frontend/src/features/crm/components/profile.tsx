@@ -45,6 +45,11 @@ import {
   SelectField,
   useAction
 } from './shared';
+
+import { PipelineManagementSelect } from './pipeline-management-select';
+
+import { stages } from '@/features/pipeline/api/types';
+
 import { LeadForm } from './lead-form';
 import { TaskForm } from './task-form';
 import { ImportAppearances } from '@/features/lead-imports/components/import-appearances';
@@ -57,6 +62,13 @@ const format = new Intl.DateTimeFormat('es-AR', {
 });
 const titles: Record<string, string> = {
   registered: 'Lead creado',
+
+  'pipeline-reactivated': 'Reactivación en pipeline',
+
+  'commercial-stage': 'Cambio de etapa comercial',
+
+  'portfolio-classified': 'Clasificación de cartera',
+
   'landing-inquiry': 'Solicitud de cotización web',
   'creation-reviewed': 'Revisión de alta confirmada',
   'landing-review': 'Consulta web revisada',
@@ -166,6 +178,18 @@ export function CommercialProfileModal({
                   {lead.company || 'Sin empresa'} · {lead.source.name}
                 </p>
                 <p>Responsable: {personName(lead.assignedTo)}</p>
+                {lead.commercialStage && (
+                  <p>
+                    Etapa:{' '}
+                    {stages[lead.commercialStage as keyof typeof stages] ?? lead.commercialStage}
+                  </p>
+                )}
+                {catalogs.data?.pipelinePeriodsEnabled && (
+                  <PipelineManagementSelect
+                    lead={lead}
+                    disabled={action.pending || profile.isFetching}
+                  />
+                )}
                 <p>Ingreso: {format.format(new Date(lead.createdAt))}</p>
               </div>
               <div className='flex flex-wrap gap-2'>

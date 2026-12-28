@@ -1,0 +1,12 @@
+# syntax=docker/dockerfile:1
+# Disposable verification image only; never used by production services.
+ARG MIGRATE_IMAGE=infoprepaga-migrate:verification
+FROM ${MIGRATE_IMAGE}
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv postgresql-client \
+    && python3 -m venv /opt/verify-python \
+    && /opt/verify-python/bin/pip install --no-cache-dir pypdf==6.10.0 \
+    && rm -rf /var/lib/apt/lists/*
+COPY scripts /scripts
+ENV PDF_TEST_PYTHON=/opt/verify-python/bin/python
+ENV NODE_ENV=test
+CMD ["pnpm", "test", "--runInBand"]

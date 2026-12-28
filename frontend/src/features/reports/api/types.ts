@@ -61,15 +61,19 @@ export const stageNames: Record<string, string> = {
   FOLLOW_UP: 'Cotizado',
   PROPOSAL: 'Venta',
   CLOSED: 'No califica',
+  NOT_INTERESTED: 'No interesa',
   UNKNOWN: 'Sin historial de etapa'
 };
 
 // Saved reports retain the labels matching their original calculation.
 export function stageNamesForVersion(version: number): Record<string, string> {
+  const { NOT_INTERESTED: _newStage, ...previous } = stageNames;
+  void _newStage;
+  if (version >= 4) return stageNames;
   return version >= 3
-    ? stageNames
+    ? previous
     : {
-        ...stageNames,
+        ...previous,
         FOLLOW_UP: 'En seguimiento',
         PROPOSAL: 'Propuesta enviada',
         CLOSED: 'Cerrado'

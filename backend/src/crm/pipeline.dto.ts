@@ -29,6 +29,14 @@ export class PipelineQueryDto extends LeadQueryDto {
   stage?: CommercialStage;
 }
 export class MovePipelineDto {
+  @ApiPropertyOptional({
+    description:
+      'Período que muestra el cliente; no permite editar un pipeline anterior',
+  })
+  @ValidateIf((_o, v: unknown) => v !== undefined)
+  @IsString()
+  @Matches(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/)
+  month?: string;
   @ApiProperty({ enum: CommercialStage })
   @IsEnum(CommercialStage)
   stage!: CommercialStage;

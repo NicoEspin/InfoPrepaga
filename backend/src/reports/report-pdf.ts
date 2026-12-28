@@ -187,7 +187,12 @@ export function reportPdf(id: string, s: Snapshot): Promise<Buffer> {
           ...Object.keys(stageNames).map((k) => String(r.metrics.stages[k])),
         ]),
       ],
-      [170, ...Object.keys(stageNames).map(() => (width - 170) / 6)],
+      [
+        170,
+        ...Object.keys(stageNames).map(
+          () => (width - 170) / Object.keys(stageNames).length,
+        ),
+      ],
     );
     heading('Definiciones y advertencias');
     s.warnings.forEach((w) => paragraph(w));

@@ -2,6 +2,9 @@ import * as Joi from 'joi';
 import { parseYCloudTestSenders } from '../integrations/ycloud/ycloud-policy';
 
 export const envValidationSchema = Joi.object({
+  PIPELINE_PERIODS_ENABLED: Joi.string()
+    .valid('true', 'false')
+    .default('false'),
   YCLOUD_ENABLED: Joi.string().valid('true', 'false').default('false'),
   YCLOUD_ALLOW_NON_AD_TEST_MESSAGES: Joi.string()
     .valid('true', 'false')

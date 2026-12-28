@@ -108,7 +108,14 @@
   "packageManager": "pnpm@10.32.1",
   "pnpm": {
     "overrides": {
-      "@prisma/config>deepmerge-ts": "8.0.2"
+      "@prisma/config>deepmerge-ts": "8.0.2",
+      "cross-spawn@^7": "7.1.1",
+      "es-toolkit@^1": "1.53.1",
+      "semver@^7": "7.8.6",
+      "semver@^6": "6.3.2",
+      "@prisma/config>effect": "3.22.1",
+      "exceljs>uuid": "11.1.1",
+      "exceljs>unzipper": "0.12.5"
     }
   }
 }

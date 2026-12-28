@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { PipelineManagementSelect } from './pipeline-management-select';
 import { Badge } from '@/components/ui/badge';
 import { useLeadProfile } from '@/features/lead-profile/components/lead-profile-provider';
 import {
@@ -400,9 +401,16 @@ export function CommercialLeads({ actor }: { actor: Identity }) {
                                 {lead.name}
                               </Button>
                               <div className='flex flex-wrap gap-1'>
-                                <Badge variant='outline' className='h-auto whitespace-normal'>
-                                  {portfolioLabels[lead.portfolioClass ?? 'ACTIVE']}
-                                </Badge>
+                                {catalogs.data?.pipelinePeriodsEnabled ? (
+                                  <PipelineManagementSelect
+                                    lead={lead}
+                                    disabled={action.pending || leads.isFetching}
+                                  />
+                                ) : (
+                                  <Badge variant='outline' className='h-auto whitespace-normal'>
+                                    {portfolioLabels[lead.portfolioClass ?? 'ACTIVE']}
+                                  </Badge>
+                                )}
                                 {lead.intakeMode === 'HISTORICAL' && (
                                   <Badge variant='outline'>Migración</Badge>
                                 )}

@@ -1,3 +1,9 @@
+import {
+  pipelinePeriodsEnabled,
+  pipelineMonth,
+  managementClass,
+  managementWhere,
+} from './pipeline-periods';
 import { AccountsService } from '../users/accounts.service';
 import {
   BadRequestException,
@@ -60,7 +66,16 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
     private readonly accounts: AccountsService,
     private readonly prisma: PrismaService,
   ) {}
-  onModuleInit() {
+  async onModuleInit() {
+    if (pipelinePeriodsEnabled()) {
+      const state = await this.prisma.pipelinePeriodState.findUnique({
+        where: { id: 1 },
+      });
+      if (!state?.ready)
+        throw new Error(
+          'Initialize and verify pipeline periods before enabling PIPELINE_PERIODS_ENABLED',
+        );
+    }
     this.timer = setInterval(() => this.schedulePending(), 30_000);
     this.timer.unref();
     this.schedulePending();
@@ -179,7 +194,7 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
         where: {
           assignedToId: { in: candidates.map((user) => user.id) },
           portfolioClass: 'ACTIVE',
-          commercialStage: { notIn: ['PROPOSAL', 'CLOSED'] },
+          commercialStage: { notIn: ['PROPOSAL', 'CLOSED', 'NOT_INTERESTED'] },
         },
         _count: { _all: true },
       });
@@ -284,6 +299,7 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
   async catalogs(actor: AuthenticatedUser) {
     leadScope(actor);
     return {
+      pipelinePeriodsEnabled: pipelinePeriodsEnabled(),
       statuses: leadStatuses,
       sources: await this.prisma.leadSource.findMany({
         orderBy: [{ isBase: 'asc' }, { name: 'asc' }],
@@ -389,7 +405,9 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
         },
       }),
       ...(query.portfolioClass !== 'ALL' && {
-        portfolioClass: query.portfolioClass ?? 'ACTIVE',
+        ...(pipelinePeriodsEnabled()
+          ? managementWhere(query.portfolioClass ?? 'ACTIVE')
+          : { portfolioClass: query.portfolioClass ?? 'ACTIVE' }),
       }),
       ...(query.status && { status: query.status }),
       ...(query.sourceId && {
@@ -423,7 +441,15 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
       [
         this.prisma.lead.findMany({
           where,
-          include: leadInclude,
+          include: {
+            ...leadInclude,
+            ...(pipelinePeriodsEnabled() && {
+              pipelineParticipations: {
+                where: { month: pipelineMonth() },
+                take: 1,
+              },
+            }),
+          },
           orderBy: [{ [query.sort]: query.direction }, { id: 'asc' }],
           skip: (query.page - 1) * query.pageSize,
           take: query.pageSize,
@@ -432,7 +458,18 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
       ],
       { isolationLevel: 'RepeatableRead' },
     );
-    return { items, total, page: query.page, pageSize: query.pageSize };
+    return {
+      items: pipelinePeriodsEnabled()
+        ? items.map((lead) => {
+            const { pipelineParticipations: _periods, ...fields } = lead;
+            void _periods;
+            return { ...fields, managementClass: managementClass(lead) };
+          })
+        : items,
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
   }
   async profile(id: string, actor: AuthenticatedUser) {
     return this.prisma.$transaction(
@@ -443,7 +480,16 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
           orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
           include: taskInclude,
         });
-        return { ...lead, nextActivity };
+        if (!pipelinePeriodsEnabled()) return { ...lead, nextActivity };
+        const pipelineParticipations = await tx.pipelineParticipation.findMany({
+          where: { leadId: id, month: pipelineMonth() },
+          take: 1,
+        });
+        return {
+          ...lead,
+          nextActivity,
+          managementClass: managementClass({ ...lead, pipelineParticipations }),
+        };
       },
       { isolationLevel: 'RepeatableRead' },
     );
@@ -572,7 +618,20 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
           throw new BadRequestException(
             'Asigná un responsable antes de activar la cartera',
           );
-        if (lead.portfolioClass === dto.portfolioClass) continue;
+        const activatePeriod =
+          pipelinePeriodsEnabled() && dto.portfolioClass === 'ACTIVE';
+        const period = activatePeriod
+          ? await tx.pipelineParticipation.findUnique({
+              where: {
+                leadId_month: { leadId: lead.id, month: pipelineMonth() },
+              },
+            })
+          : null;
+        if (
+          lead.portfolioClass === dto.portfolioClass &&
+          (!activatePeriod || period)
+        )
+          continue;
         await tx.lead.update({
           where: { id: lead.id },
           data: {
@@ -581,6 +640,22 @@ export class CrmService implements OnModuleInit, OnModuleDestroy {
             version: { increment: 1 },
           },
         });
+        if (activatePeriod) {
+          const movement = await tx.commercialMovement.findFirst({
+            where: { leadId: lead.id },
+            orderBy: [{ effectiveAt: 'desc' }, { leadVersion: 'desc' }],
+          });
+          const month = pipelineMonth();
+          const values = {
+            stage: lead.commercialStage,
+            stageEnteredAt: movement?.effectiveAt ?? lead.commercialStartedAt,
+          };
+          await tx.pipelineParticipation.upsert({
+            where: { leadId_month: { leadId: lead.id, month } },
+            create: { leadId: lead.id, month, ...values },
+            update: values,
+          });
+        }
         await this.activity(tx, lead.id, actor.id, 'portfolio-classified', {
           from: lead.portfolioClass,
           to: dto.portfolioClass,

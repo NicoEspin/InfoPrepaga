@@ -1,3 +1,5 @@
+> Cálculo 4 y nueva etapa No interesa: consultar [pipeline mensual](pipeline-periods.md). Los reportes guardados mantienen la versión y las etiquetas originales.
+
 > Contrato actualizado: [migración histórica y cartera](historical-portfolio.md). Sus reglas de modalidades, retención, confirmación parcial y cálculo versión 2 reemplazan las descripciones anteriores que difieran.
 
 # Reportes comerciales · contrato de cálculo 1

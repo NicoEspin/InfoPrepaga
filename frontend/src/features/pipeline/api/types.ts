@@ -4,7 +4,9 @@ export const stages = {
   CONTACTED: 'Contactado',
   FOLLOW_UP: 'Cotizado',
   PROPOSAL: 'Venta',
-  CLOSED: 'No califica'
+  CLOSED: 'No califica',
+  NOT_INTERESTED: 'No interesa',
+  UNKNOWN: 'Sin historial verificable'
 };
 export type Stage = keyof typeof stages;
 export type PipelineLead = {
@@ -17,7 +19,15 @@ export type PipelineLead = {
   stageEnteredAt: string;
   version: number;
   commercialStage: Stage;
+  readOnly?: boolean;
   source: { id: string; name: string };
   assignedTo: { id: string; firstName: string | null; lastName: string | null } | null;
 };
-export type PipelinePage = { items: PipelineLead[]; total: number; page: number; pageSize: number };
+export type PipelinePage = {
+  readOnly?: boolean;
+  periodsEnabled?: boolean;
+  items: PipelineLead[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
