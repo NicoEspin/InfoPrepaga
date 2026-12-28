@@ -35,9 +35,11 @@ node backend/scripts/pipeline-periods.cjs --limit=500 --apply --after=<nextCurso
 node backend/scripts/pipeline-periods.cjs --apply --finalize
 ```
 
-El script debe ejecutarse con las dependencias del backend disponibles. En Compose se puede usar el servicio migrate, cuya imagen incluye scripts, pero solamente contra el destino expresamente autorizado. No ejecutar seeds ni resetear la base para inicializar esta funcionalidad.
+El script debe ejecutarse con las dependencias del backend disponibles. El despliegue integrado ahora recorre los lotes con --all --apply --finalize y solo habilita la función al terminar su verificación. En Compose se puede usar el servicio migrate, cuya imagen incluye scripts, pero solamente contra el destino expresamente autorizado. No ejecutar seeds ni resetear la base para inicializar esta funcionalidad.
 
 ## Publicación y reversión
+
+El flujo integrado, los comandos y las condiciones de mantenimiento están en [despliegue del VPS](deploy-vps.md). El script realiza una restauración real desechable y conciliación antes de migrar, y conserva .env sin activar el pipeline si falla la verificación.
 
 1. Ensayar en una copia privada autorizada o base sintética representativa: conservar IDs, cantidades, relaciones, movimientos, fechas y reportes. Medir lotes, consultas y bloqueos con el volumen real previsto. Los ensayos locales no reemplazan esta medición de producción.
 2. Obtener respaldo y comprobar su restauración antes de la publicación. Obtener autorización explícita para aplicar migraciones y desplegar en producción.

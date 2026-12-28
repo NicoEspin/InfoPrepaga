@@ -18,13 +18,21 @@ if (
   );
 }
 const db = new PrismaClient();
-async function run() {
-  const result = await db.$transaction(
+async function batch(afterCursor, finalizing) {
+  return db.$transaction(
     async (tx) => {
       if (apply)
         await tx.$queryRaw`SELECT id FROM assignment_state WHERE id = 1 FOR UPDATE`;
       const rows = await tx.lead.findMany({
-        where: { id: { gt: after }, portfolioClass: 'ACTIVE' },
+        where: {
+          id: { gt: afterCursor },
+          portfolioClass: 'ACTIVE',
+          pipelineParticipations: { none: {} },
+          OR: [
+            { intakeMode: 'NEW' },
+            { intakeMode: 'HISTORICAL', originDate: { not: null } },
+          ],
+        },
         select: { id: true },
         orderBy: { id: 'asc' },
         take: limit,
@@ -32,8 +40,8 @@ async function run() {
       if (apply)
         for (const row of rows)
           await tx.$queryRaw`SELECT pipeline_seed_participation(${row.id})::text`;
-      const missing =
-        await tx.$queryRaw`SELECT count(*)::int AS count FROM leads l WHERE l."portfolioClass" = 'ACTIVE' AND (CASE WHEN l."intakeMode" = 'HISTORICAL' THEN to_char(l."originDate", 'YYYY-MM') ELSE to_char((l."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Argentina/Buenos_Aires', 'YYYY-MM') END) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pipeline_participations p WHERE p."leadId" = l.id)`;
+      const [missing] =
+        await tx.$queryRaw`SELECT count(*)::int AS count FROM leads l WHERE l."portfolioClass" = 'ACTIVE' AND (l."intakeMode" = 'NEW' OR l."originDate" IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM pipeline_participations p WHERE p."leadId" = l.id)`;
       const unknown = await tx.pipelineParticipation.count({
         where: { stage: null },
       });
@@ -45,34 +53,57 @@ async function run() {
           pipelineParticipations: { none: {} },
         },
       });
-      if (finalize) {
+      if (finalizing) {
         if (
           !apply ||
-          missing[0].count ||
+          missing.count ||
           (!args.includes('--acknowledge-incomplete-history') &&
             (unknown || undated))
         )
           throw new Error(
-            'Cannot finalize: initialize missing periods and review/acknowledge incomplete history first',
+            `Cannot finalize: ${missing.count} missing periods, ${unknown} unknown stages, ${undated} undated leads. Review/acknowledge incomplete history first`,
           );
         await tx.pipelinePeriodState.update({
           where: { id: 1 },
           data: { ready: true },
         });
       }
+      const state = await tx.pipelinePeriodState.findUniqueOrThrow({
+        where: { id: 1 },
+      });
       return {
         dryRun: !apply,
         scanned: rows.length,
         nextCursor: rows.at(-1)?.id ?? null,
-        remainingMissing: missing[0].count,
+        remainingMissing: missing.count,
         unknownStages: unknown,
         undatedLeads: undated,
-        finalized: finalize,
+        finalized: finalizing,
+        ready: state.ready,
       };
     },
     { timeout: 30000 },
   );
-  console.log(JSON.stringify(result));
+}
+async function run() {
+  if (args.includes('--all') && !apply)
+    throw new Error(
+      '--all requires --apply; use the default invocation for a read-only preview',
+    );
+  if (args.includes('--all')) {
+    let cursor = after;
+    let batches = 0;
+    let scanned = 0;
+    while (true) {
+      const result = await batch(cursor, false);
+      scanned += result.scanned;
+      if (!result.nextCursor) break;
+      cursor = result.nextCursor;
+      batches++;
+    }
+    const result = await batch(cursor, finalize);
+    console.log(JSON.stringify({ ...result, scanned, batches }));
+  } else console.log(JSON.stringify(await batch(after, finalize)));
 }
 run()
   .catch((error) => {

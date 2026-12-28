@@ -1,50 +1,99 @@
 # Actualizar InfoPrepaga en el VPS
 
-## Primera vez
+El script siempre publica origin/main por fast-forward y exige un checkout limpio con .env. No cambia el volumen de PostgreSQL ni ejecuta seeds. El wrapper PowerShell actualiza primero el script remoto, de modo que una versión antigua del servidor pueda recibir las opciones nuevas.
 
-Una vez que los scripts estén publicados en `origin/main`, abrí la sesión SSH habitual como `deploy` y traelos al checkout existente del VPS.
+## Actualizaciones habituales
 
-```bash
-cd ~/infoprepaga-crm
-git status --short
-git pull --ff-only origin main
-```
-
-Si `git status --short` muestra cambios del servidor, revisalos antes de seguir. La instalación usa el `.env` del VPS y requiere que PostgreSQL esté en ejecución.
-
-## Actualizaciones de todos los días
-
-Después de subir tus cambios a `main`, ejecutá desde PowerShell en la raíz del repo local:
+Desde el checkout local actualizado de main:
 
 ```powershell
 .\scripts\deploy.ps1
 ```
 
-Si ya estás conectado al VPS, el comando equivalente desde `~/infoprepaga-crm` es `bash scripts/deploy.sh`. Usá la llave SSH habitual y completá cualquier solicitud de frase de paso o `sudo` desde la terminal.
+Este modo compila antes de reemplazar servicios y rechaza migraciones pendientes. Conserva el estado de PIPELINE_PERIODS_ENABLED del .env del servidor. No es necesario repetir la activación del pipeline en despliegues posteriores.
 
-El script toma un bloqueo para evitar despliegues simultáneos, actualiza `main` por fast-forward, valida Compose y compila las imágenes. Comprueba el historial de Prisma contra la base activa antes de recrear servicios. Compose conserva el volumen de PostgreSQL y espera la salud de los servicios. El script imprime el commit y verifica que `/api/health` responda HTTP 200 por HTTPS. Puede haber una interrupción breve mientras Compose reemplaza la API o el frontend.
-
-## Versiones con migraciones
-
-Si Prisma detecta migraciones pendientes, revisá qué SQL va a aplicar, probalo en una base aislada y definí cómo recuperar el servicio antes de autorizar su ejecución en producción. Si informa problemas de conexión, divergencias o una migración fallida, resolvé esa causa antes de continuar.
-
-Una vez aprobada la migración, ejecutá:
+Para inspeccionar el comando sin abrir una conexión SSH:
 
 ```powershell
-.\scripts\deploy.ps1 -AllowMigrations
+.\scripts\deploy.ps1 -AllowMigrations -EnablePipelinePeriods -PrintCommand
 ```
 
-Desde el VPS se usa `bash scripts/deploy.sh --allow-migrations`. Este modo genera un dump de PostgreSQL en `~/infoprepaga-backups` y comprueba que su catálogo sea legible antes de levantar la versión. El directorio contiene datos de producción. La copia local respalda este despliegue y la prueba de restauración se realiza en una base aislada.
-
-## Si falla una actualización
-
-El commit del checkout puede haber avanzado antes del error. Después de resolver la causa, podés repetir el mismo comando incluso si `main` ya está actualizado. Para consultar el estado en el VPS, usá:
+En el VPS, actualizar el checkout limpio antes de usar opciones nuevas:
 
 ```bash
 cd ~/infoprepaga-crm
-sudo docker compose -f compose.yaml ps -a
-sudo docker compose -f compose.yaml logs --no-color --tail=100 migrate
-sudo docker compose -f compose.yaml logs --no-color --tail=100 api web
+git status --short
+git pull --ff-only origin main
+bash scripts/deploy.sh
 ```
 
-Si la base quedó migrada, verificá la compatibilidad del esquema antes de volver a una versión anterior del código.
+La llave, destino y puerto SSH habituales siguen en scripts/deploy.ps1. Las solicitudes de frase de paso o sudo se completan en la terminal. El .env permanece privado, fuera de Git.
+
+## Primera publicación de pipeline mensual
+
+Tras revisar y autorizar las migraciones de esta versión:
+
+```powershell
+.\scripts\deploy.ps1 -AllowMigrations -EnablePipelinePeriods
+```
+
+Equivalente en el VPS: `bash scripts/deploy.sh --allow-migrations --enable-pipeline-periods`.
+
+La secuencia es:
+
+1. Bloquear despliegues simultáneos, validar main/checkout/Compose y compilar las imágenes sin detener la aplicación.
+2. Comprobar PostgreSQL y espacio disponible para una restauración desechable. Se reserva margen de cuatro veces el tamaño de la base más 256 MiB en el almacenamiento de PostgreSQL, y dos veces más 64 MiB donde se guarda el dump. No detener servicios si no puede comprobarse ese margen.
+3. Abrir una ventana de mantenimiento: detener API y web de forma controlada, para estabilizar las escrituras mientras se verifica la conservación de los datos.
+4. Capturar conteos y fingerprints de las tablas del esquema configurado; generar un dump privado en ~/infoprepaga-backups; restaurarlo en una base temporal del mismo servidor PostgreSQL. La base temporal usa nombre generado, se restringe a su propietario antes de cargar registros y nunca sustituye la base activa.
+5. Comparar los conteos y fingerprints de todas las tablas restauradas. Si falla la restauración o conciliación, no ejecutar migraciones y reiniciar los contenedores originales sin volver a ejecutar el servicio migrate.
+6. Aplicar las migraciones revisadas y ejecutar el inicializador por todos los lotes: `--all --apply --finalize`. Si hay historial incompleto sin reconocer, detener la activación.
+7. Conciliar otra vez los registros comerciales anteriores. Solo se excluyen del contraste posterior los metadatos de Prisma y las dos tablas derivadas del pipeline, que cambian deliberadamente durante su preparación.
+8. Levantar API y web con la función habilitada, esperar salud de contenedores y HTTP 200 del endpoint HTTPS público. Solo entonces guardar PIPELINE_PERIODS_ENABLED=true en .env mediante reemplazo atómico, conservando las demás líneas y permisos.
+
+La ventana de mantenimiento abarca respaldo, restauración, migración, inicialización y arranque. No es una publicación sin interrupciones: coordinar el horario y prever indisponibilidad temporal de la web y endpoints de integraciones. La duración depende del volumen y de la capacidad del servidor.
+
+### Historial incompleto
+
+El script no inventa etapas anteriores a su registro comercial. Si encuentra casos sin evidencia, informa las cantidades y vuelve a servir la versión compatible, sin activar la función nueva. Las migraciones y lotes completados se conservan y pueden reintentarse.
+
+Para consultar el resumen, sin cambiar registros:
+
+```bash
+sudo docker compose --env-file .env -f compose.yaml run --rm --no-deps -T migrate node scripts/pipeline-periods.cjs
+```
+
+Una vez revisada y aceptada la presentación de esos casos como Sin historial verificable, usar:
+
+```powershell
+.\scripts\deploy.ps1 -AllowMigrations -EnablePipelinePeriods -AcknowledgeIncompletePipelineHistory
+```
+
+No se agrega ese reconocimiento automáticamente. Habilitar antes de finalizar la inicialización sigue bloqueado por el backend.
+
+## Deshabilitación compatible
+
+```powershell
+.\scripts\deploy.ps1 -DisablePipelinePeriods
+```
+
+Desactiva la función usando el código compatible, espera salud y persiste false. Conserva leads, etapas, participaciones, reportes y migraciones. No vuelve a un binario anterior que desconozca NOT_INTERESTED. En modo compatible se usan temporalmente los filtros mensuales anteriores; las reactivaciones permanecen guardadas.
+
+## Si falla
+
+El error identifica la fase. Antes de aplicar migraciones, se intenta recuperar los contenedores originales sin sus dependencias de migración. Después de una migración completada, se intenta servir las imágenes compatibles con el .env anterior; no se revierte ni restaura automáticamente la base activa. Si el propio servicio no recupera salud, se informa que hace falta intervención.
+
+Los dumps se conservan. Solo se elimina una base temporal que el propio proceso logró crear, con prefijo validado y distinta de POSTGRES_DB. Si su limpieza falla, se informa su nombre para revisión manual.
+
+```bash
+cd ~/infoprepaga-crm
+sudo docker compose --env-file .env -f compose.yaml ps -a
+sudo docker compose --env-file .env -f compose.yaml logs --no-color --tail=100 api web
+```
+
+El checkout puede haber avanzado antes del error. Revisar la causa y repetir el comando autorizado; la inicialización es idempotente. No usar reset, seeds ni down -v para corregir un despliegue.
+
+## Ensayo aislado
+
+`bash scripts/verify-pipeline-deploy.sh` usa un remoto Git local, un proyecto Docker de nombre único, starter_test y datos sintéticos. No hace SSH ni solicitudes al dominio de producción. Prueba actualización desde el commit anterior, restauración, conciliación, permisos, recuperación de fallos, activación, repetición y deshabilitación. El volumen sintético se conserva al detener el ensayo. Los artefactos privados quedan bajo .next/ip_rehearsal_*/artifacts; no publicar dumps ni .env.
+
+`node scripts/verify-deploy-options.mjs` comprueba las opciones Bash/PowerShell sin invocar SSH. CI repite el ensayo Docker con 5000 leads y las versiones de producción.
