@@ -16,7 +16,7 @@ const nullable = (schema: SchemaObject): SchemaObject => ({
 const object = (properties: Record<string, SchemaObject>): SchemaObject => ({
   type: 'object',
   properties,
-  required: Object.keys(properties),
+  required: Object.keys(properties).filter((key) => key !== 'managementClass'),
 });
 const array = (items: SchemaObject): SchemaObject => ({ type: 'array', items });
 const identity = object({
@@ -45,6 +45,21 @@ const leadProperties = {
   source,
   assignedToId: nullable(uuid),
   assignedTo: nullable(identity),
+  managementClass: {
+    type: 'string',
+    enum: ['ACTIVE', 'HISTORICAL', 'UNCLASSIFIED'],
+  } as SchemaObject,
+  commercialStage: {
+    type: 'string',
+    enum: [
+      'NEW',
+      'CONTACTED',
+      'FOLLOW_UP',
+      'PROPOSAL',
+      'CLOSED',
+      'NOT_INTERESTED',
+    ],
+  } as SchemaObject,
   version: int,
   createdAt: date,
   updatedAt: date,
@@ -138,6 +153,7 @@ const schemas = {
     createdAt: date,
   }),
   catalogs: object({
+    pipelinePeriodsEnabled: bool,
     statuses: array(
       object({
         id: { type: 'string', enum: Object.values(LeadStatus) },

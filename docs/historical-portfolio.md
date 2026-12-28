@@ -1,3 +1,5 @@
+> Pipeline mensual y reactivación: consultar [el contrato nuevo](pipeline-periods.md). Las reglas que siguen conservan su vigencia en el modo de compatibilidad con PIPELINE_PERIODS_ENABLED=false.
+
 # Migración histórica y cartera — contrato vigente
 
 Modalidad `NEW` conserva captación y reparto habituales. Modalidad `HISTORICAL` registra procedencia migrada sin contar el alta como captación nueva. `portfolioClass` es independiente de estado y etapa: ACTIVE (En gestión), HISTORICAL (Histórico), UNCLASSIFIED (Pendiente de clasificación). Los leads existentes conservan ACTIVE y su política de reparto; no se reconstruye su procedencia anterior.

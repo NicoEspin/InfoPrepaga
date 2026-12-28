@@ -600,6 +600,16 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
       where: { id: sellerId },
       data: { receivesLeads: true },
     });
+    await db.assignmentState.update({
+      where: { id: 1 },
+      data: {
+        ignoreWorkload: true,
+        lastUserId: adminId,
+        lastUserCreated: (
+          await db.user.findUniqueOrThrow({ where: { id: adminId } })
+        ).createdAt,
+      },
+    });
     await api()
       .post('/crm/leads')
       .set(auth(admin))
@@ -640,7 +650,7 @@ suite('Reports and persistent pipeline with isolated PostgreSQL', () => {
         .send(input())
         .expect(201)
     ).body as Snapshot;
-    expect(after.calculationVersion).toBe(3);
+    expect(after.calculationVersion).toBe(4);
     expect(after.summary.entered).toBe(before.summary.entered);
     expect(after.summary.cohortClosures).toBe(before.summary.cohortClosures);
     expect(after.summary.periodClosures).toBe(

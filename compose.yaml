@@ -37,6 +37,7 @@ services:
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
       R2_BUCKET_NAME: ${R2_BUCKET_NAME:-}
+      PIPELINE_PERIODS_ENABLED: ${PIPELINE_PERIODS_ENABLED:-false}
       YCLOUD_ENABLED: ${YCLOUD_ENABLED:-false}
       # Production policy: test exception requires the explicit local override.
       YCLOUD_ALLOW_NON_AD_TEST_MESSAGES: 'false'

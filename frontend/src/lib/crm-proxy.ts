@@ -47,6 +47,7 @@ const routes: Record<string, RegExp[]> = {
     /^leads\/portfolio$/,
     /^import-mappings$/,
     new RegExp(`^pipeline/${uuid}$`),
+    new RegExp(`^pipeline/${uuid}/reactivate$`),
     new RegExp(`^lead-imports/${uuid}(?:/rows/${uuid})?$`),
     new RegExp(`^leads/${uuid}/attachments/${uuid}$`),
     new RegExp(`^leads/${uuid}(?:/status|/assignment)?$`),

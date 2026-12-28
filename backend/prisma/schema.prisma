@@ -173,6 +173,7 @@ model Lead {
   commercialStartedAt DateTime @default(now()) @db.Timestamptz(3)
   entrySourceId      String?
   entrySource LeadSource? @relation("EntrySource", fields: [entrySourceId], references: [id], onDelete: Restrict)
+  pipelineParticipations PipelineParticipation[]
   movements          CommercialMovement[]
   status             LeadStatus       @default(NEW)
   sourceId           String
@@ -477,6 +478,25 @@ enum CommercialStage {
   FOLLOW_UP
   PROPOSAL
   CLOSED
+  NOT_INTERESTED
+}
+
+model PipelineParticipation {
+  leadId String
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  month String @db.VarChar(7)
+  stage CommercialStage?
+  stageEnteredAt DateTime? @db.Timestamptz(3)
+  recordedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([leadId, month])
+  @@index([month, stage, leadId])
+  @@map("pipeline_participations")
+}
+
+model PipelinePeriodState {
+  id Int @id
+  ready Boolean @default(false)
+  @@map("pipeline_period_state")
 }
 
 model CommercialMovement {

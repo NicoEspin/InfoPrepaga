@@ -1,0 +1,1 @@
+ALTER TYPE "CommercialStage" ADD VALUE 'NOT_INTERESTED';

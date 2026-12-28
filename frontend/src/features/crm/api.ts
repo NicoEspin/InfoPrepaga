@@ -18,7 +18,11 @@ export type Person = {
   lastName: string | null;
 };
 export type Source = { id: string; code: string; name: string; isBase: boolean; isActive: boolean };
-export type Catalogs = { statuses: { id: string; name: string }[]; sources: Source[] };
+export type Catalogs = {
+  pipelinePeriodsEnabled?: boolean;
+  statuses: { id: string; name: string }[];
+  sources: Source[];
+};
 export type AssignmentSettings = { ignoreWorkload: boolean };
 export type Seller = Person & {
   isActive: boolean;
@@ -26,6 +30,8 @@ export type Seller = Person & {
   roles: { role: { name: string } }[];
 };
 export type Lead = {
+  managementClass?: 'ACTIVE' | 'HISTORICAL' | 'UNCLASSIFIED';
+  commercialStage?: string;
   portfolioClass?: 'ACTIVE' | 'HISTORICAL' | 'UNCLASSIFIED';
   intakeMode?: 'NEW' | 'HISTORICAL';
   id: string;
@@ -182,6 +188,9 @@ const taskSchema = z.object({
   owner: personSchema
 });
 export const profileSchema = z.object({
+  managementClass: z.enum(['ACTIVE', 'HISTORICAL', 'UNCLASSIFIED']).optional(),
+  portfolioClass: z.enum(['ACTIVE', 'HISTORICAL', 'UNCLASSIFIED']).optional(),
+  commercialStage: z.string().optional(),
   id: z.string().uuid(),
   name: z.string(),
   email: z.string().nullable(),
@@ -259,7 +268,11 @@ export function useCrmQuery<T>(actorId: string | undefined, path: string, enable
 }
 export function useRefreshCrm() {
   const client = useQueryClient();
-  return () => client.invalidateQueries({ queryKey: ['crm'] });
+  return () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: ['crm'] }),
+      client.invalidateQueries({ queryKey: ['pipeline'] })
+    ]);
 }
 export function personName(person: Person | null) {
   return person
