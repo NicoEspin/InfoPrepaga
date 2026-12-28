@@ -20,6 +20,14 @@ Se repitió la verificación con **Node 24.22.1 y PostgreSQL 16.15**, las versio
 
 Los artefactos privados del ensayo quedan en `.next/ip_rehearsal_bxksOc/artifacts`. Los contenedores propios del ensayo se detuvieron y sus volúmenes sintéticos se conservaron. Los dumps y archivos de entorno están fuera de Git. CI repite automáticamente el ensayo con 5.003 registros sintéticos y las mismas versiones, además de las regresiones existentes.
 
+## Correcciones detectadas por CI
+
+El primer ensayo de despliegue de GitHub aprobó. Los controles adicionales detectaron avisos de dependencias ya presentes y un dato incorrecto del verificador BFF de reportes: enviaba CLOSED (No califica) pero esperaba una venta. El caso ahora envía PROPOSAL (Venta), manteniendo la lógica comercial y la expectativa de una venta.
+
+Se fijó Next 16.4.5 y se agregaron resoluciones pnpm acotadas para cross-spawn 7.1.1, es-toolkit 1.53.1 y semver 7.8.6. En backend también se fijaron semver 6.3.2, effect 3.22.1 (configuración de Prisma), y las dependencias de ExcelJS uuid 11.1.1 / unzipper 0.12.5. Se conserva Prisma 6.19.3 y ExcelJS 4.4.0. Los avisos y versiones corregidas están publicados para [Next](https://github.com/advisories/GHSA-mfr8-8qww-v76h), [cross-spawn](https://github.com/advisories/GHSA-w3gc-668g-rf8f), [es-toolkit](https://github.com/advisories/GHSA-mc5p-3gj7-h877), [semver](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), [effect](https://github.com/advisories/GHSA-7589-6fvf-x4pw), [uuid](https://github.com/advisories/GHSA-w5hq-g745-h8pq) y [unzipper](https://github.com/advisories/GHSA-2756-j7rr-9464).
+
+`pnpm audit --prod --audit-level=low` aprobó en ambos paquetes sin vulnerabilidades conocidas. La generación de Prisma, el build de backend en Docker y el build del frontend con las resoluciones corregidas aprobaron. Las 28 pruebas unitarias de importación aprobaron; la importación implementada utiliza Workbook.xlsx.load y se comprobó su escritura/lectura con las dependencias nuevas, además de la disponibilidad CommonJS de uuid.v4. En Linux/Node 24.22.1 también aprobó el lector streaming de ExcelJS con las resoluciones nuevas.
+
 ## Resultados de la implementación inicial
 
 | Control ejecutado | Resultado |

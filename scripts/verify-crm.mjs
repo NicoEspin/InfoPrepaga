@@ -130,8 +130,9 @@ try {
   assert(definition.paths['/crm/reports/preview'].post.responses['201'].content['application/json'].schema.properties.summary);
   const board = await (await check(`${web}/api/crm/pipeline?page=1&pageSize=50`,200,cookies(vendorCookies))).json();
   assert.equal(board.items.length,1);
-  const closed = await (await check(`${web}/api/crm/pipeline/${lead.id}`,200,json({version:board.items[0].version,stage:'CLOSED'},vendorCookies,'PATCH'))).json();
-  assert.equal(closed.commercialStage,'CLOSED');
+  // The persisted code for Venta is PROPOSAL; CLOSED means No califica.
+  const sold = await (await check(`${web}/api/crm/pipeline/${lead.id}`,200,json({version:board.items[0].version,stage:'PROPOSAL'},vendorCookies,'PATCH'))).json();
+  assert.equal(sold.commercialStage,'PROPOSAL');
   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const reportInput={name:'Reporte BFF sintético',from:day,to:day,sourceIds:[sourceId],responsibleIds:[],investments:[{sourceId,amount:'200000.10'}]};
   await check(`${web}/api/crm/reports`,401);
